@@ -1,0 +1,28 @@
+name: Squash History
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  squash:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Squash main and unlocked-only
+        run: |
+          git config user.name "MrSamAgm"
+          git config user.email "MrSamAgm@://github.com"
+
+          git checkout --orphan clean_main origin/main
+          git commit -m "Initial release v1.0 (Google Pay Edition)"
+          git push -f origin clean_main:main
+
+          git checkout --orphan clean_unlocked origin/unlocked-only
+          git commit -m "Initial release v1.0 (Unlocked Only Edition)"
+          git push -f origin clean_unlocked:unlocked-only
