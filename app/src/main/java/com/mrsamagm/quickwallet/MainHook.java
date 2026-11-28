@@ -1,0 +1,168 @@
+package com.mrsamagm.quickwallet;
+
+import android.app.KeyguardManager;
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.os.Build;
+import android.os.UserHandle;
+import android.os.VibrationEffect;
+import android.os.Vibrator;
+import android.os.VibratorManager;
+
+import java.lang.reflect.Array;
+import java.lang.reflect.Method;
+
+import de.robv.android.xposed.IXposedHookLoadPackage;
+import de.robv.android.xposed.XC_MethodHook;
+import de.robv.android.xposed.XposedBridge;
+import de.robv.android.xposed.XposedHelpers;
+import de.robv.android.xposed.callbacks.XC_LoadPackage;
+
+public class MainHook implements IXposedHookLoadPackage {
+
+    private static final String TAG = "QuickWallet";
+    private static final String WALLET_PKG = "com.google.android.apps.walletnfcrel";
+    private static final String WALLET_ACTIVITY = "com.google.android.apps.wallet.pmode.PresentationModeActivity";
+    private static final String WALLET_ACTION = "com.google.android.apps.wallet.main.QUICKDRAW";
+    private static final String KEY_DOUBLE_POWER = "double_click_power_key";
+    private static final String FUNC_WALLET = "google_pay";
+
+    private static long lastLaunchTime = 0;
+
+    @Override
+    public void handleLoadPackage(XC_LoadPackage.LoadPackageParam lpparam) {
+        if (!"android".equals(lpparam.packageName)) return;
+        ClassLoader cl = lpparam.classLoader;
+        hookKeyRule(cl);
+        hookWalletAction(cl);
+        hookAospPowerPress(cl);
+    }
+
+    private void hookKeyRule(ClassLoader cl) {
+        XC_MethodHook hook = new XC_MethodHook() {
+            @Override
+            protected void afterHookedMethod(MethodHookParam param) {
+                if (param.args != null && param.args.length > 0 && KEY_DOUBLE_POWER.equals(Array.get(param.args, 0))) {
+                    param.setResult(FUNC_WALLET);
+                }
+            }
+        };
+        String[] names = {
+                "com.android.server.policy.MiuiSingleKeyRule",
+                "com.android.server.input.shortcut.singlekeyrule.PowerKeyRule"
+        };
+        for (String name : names) {
+            Class<?> clazz = XposedHelpers.findClassIfExists(name, cl);
+            if (clazz == null) continue;
+            for (Method m : clazz.getDeclaredMethods()) {
+                Class<?>[] types = m.getParameterTypes();
+                if ("getFunction".equals(m.getName()) && types.length == 1 && Array.get(types, 0) == String.class) {
+                    XposedBridge.hookMethod(m, hook);
+                }
+            }
+        }
+    }
+
+    private void hookWalletAction(ClassLoader cl) {
+        Class<?> clazz = XposedHelpers.findClassIfExists("com.miui.server.input.util.ShortCutActionsUtils", cl);
+        if (clazz == null) return;
+        for (Method m : clazz.getDeclaredMethods()) {
+            if ("triggerFunction".equals(m.getName())) {
+                XposedBridge.hookMethod(m, new XC_MethodHook() {
+                    @Override
+                    protected void beforeHookedMethod(MethodHookParam param) {
+                        for (Object arg : param.args) {
+                            if (FUNC_WALLET.equals(arg)) {
+                                if (launchWallet(param.thisObject)) param.setResult(Boolean.TRUE);
+                                return;
+                            }
+                        }
+                    }
+                });
+            }
+        }
+    }
+
+    private void hookAospPowerPress(ClassLoader cl) {
+        XC_MethodHook hook = new XC_MethodHook() {
+            @Override
+            protected void beforeHookedMethod(MethodHookParam param) {
+                try {
+                    for (Object arg : param.args) {
+                        if (arg instanceof Integer && (Integer) arg == 2) {
+                            if (launchWallet(param.thisObject)) param.setResult(null);
+                            return;
+                        }
+                    }
+                } catch (Throwable t) {
+                    XposedBridge.log(TAG + ": powerPress error " + t);
+                }
+            }
+        };
+        String[] names = {
+                "com.android.server.policy.PhoneWindowManager",
+                "com.android.server.policy.MiuiPhoneWindowManager"
+        };
+        for (String name : names) {
+            Class<?> clazz = XposedHelpers.findClassIfExists(name, cl);
+            if (clazz == null) continue;
+            for (Method m : clazz.getDeclaredMethods()) {
+                if ("powerPress".equals(m.getName())) XposedBridge.hookMethod(m, hook);
+            }
+        }
+    }
+
+    private static boolean launchWallet(Object owner) {
+        try {
+            long now = System.currentTimeMillis();
+            if (now - lastLaunchTime < 800) return true;
+            lastLaunchTime = now;
+
+            Context context = (Context) XposedHelpers.getObjectField(owner, "mContext");
+            KeyguardManager km = (KeyguardManager) context.getSystemService(Context.KEYGUARD_SERVICE);
+            if (km != null && km.isKeyguardLocked()) {
+                return false;
+            }
+
+            triggerHaptic(context);
+
+            PackageManager pm = context.getPackageManager();
+            Intent intent = new Intent(WALLET_ACTION).setClassName(WALLET_PKG, WALLET_ACTIVITY);
+            int flags = Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP;
+
+            if (pm.resolveActivity(intent, 0) == null) {
+                intent = pm.getLaunchIntentForPackage(WALLET_PKG);
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED;
+            }
+            if (intent == null) return false;
+
+            intent.addFlags(flags);
+            UserHandle user = UserHandle.getUserHandleForUid(-2);
+            XposedHelpers.callMethod(context, "startActivityAsUser", intent, user);
+            return true;
+        } catch (Throwable t) {
+            XposedBridge.log(TAG + ": launch failed " + t);
+            return false;
+        }
+    }
+
+    private static void triggerHaptic(Context context) {
+        try {
+            Vibrator vibrator = null;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                VibratorManager vm = (VibratorManager) context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE);
+                if (vm != null) {
+                    vibrator = vm.getDefaultVibrator();
+                }
+            } else {
+                vibrator = (Vibrator) context.getSystemService(Context.VIBRATOR_SERVICE);
+            }
+            if (vibrator != null && vibrator.hasVibrator()) {
+                vibrator.vibrate(VibrationEffect.createOneShot(45L, 255));
+            }
+        } catch (Throwable t) {
+            XposedBridge.log(TAG + ": haptic failed " + t);
+        }
+    }
+}
