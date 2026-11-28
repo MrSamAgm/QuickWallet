@@ -25,8 +25,8 @@ LSPosed module to launch **Google Wallet** contactless payment screen (`Presenta
 
 ## Installation & Setup
 1. Download the desired APK from [**Releases**](https://github.com):
-   - **`QuickWallet-v1.1-all-and-blocked-screen.apk`** — Full version (works on both locked/off & unlocked screens).
-   - **`QuickWallet-v1.1-all-unlocked-only.apk`** — Lightweight version (works only when unlocked).
+   - **`QuickWallet-v1.0-all-and-blocked-screen.apk`** — Full version (works on both locked/off & unlocked screens).
+   - **`QuickWallet-v1.0-all-unlocked-only.apk`** — Lightweight version (works only when unlocked).
 2. Install the APK.
 3. Open **LSPosed Manager** -> **Modules** -> enable **QuickWallet GPay** and make sure **System Framework (`android`)** is selected in the scope.
 4. **Reboot your device.**
