@@ -4,7 +4,7 @@
 
 LSPosed module to launch **Google Wallet** contactless payment screen (`PresentationModeActivity`) by double-pressing the power button on **Xiaomi HyperOS (Global)** — similar to Apple Pay on iOS or Google Pixel.
 
-> **Fork Notice:** This is an independent fork of [Gnayoah/QuickWallet](https://github.com) (originally designed for Chinese Mi Wallet). Rewritten under a new package name (`io.github.mrsamagm.quickwallet`) so it does not conflict with the original module, adapted for Global HyperOS & Google Wallet, and enhanced with native screen-wake/unlock handling and haptic feedback.
+> **Fork Notice:** This is an independent fork of [Gnayoah/QuickWallet]([https://github.com](https://github.com/Gnayoah/QuickWallet)) (originally designed for Chinese Mi Wallet). Rewritten under a new package name (`io.github.mrsamagm.quickwallet`) so it does not conflict with the original module, adapted for Global HyperOS & Google Wallet, and enhanced with native screen-wake/unlock handling and haptic feedback.
 
 ---
 
@@ -24,7 +24,7 @@ LSPosed module to launch **Google Wallet** contactless payment screen (`Presenta
 - **Google Wallet** (`com.google.android.apps.walletnfcrel`)
 
 ## Installation & Setup
-1. Download the desired APK from [**Releases**](https://github.com):
+1. Download the desired APK from [**Releases**]([https://github.com](https://github.com/Xposed-Modules-Repo/io.github.mrsamagm.quickwallet/releases)):
    - **`QuickWallet-v1.0-all-and-blocked-screen.apk`** — Full version (works on both locked/off & unlocked screens).
    - **`QuickWallet-v1.0-all-unlocked-only.apk`** — Lightweight version (works only when unlocked).
 2. Install the APK.
