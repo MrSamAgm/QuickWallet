@@ -1,4 +1,4 @@
-<img width="1344" height="756" alt="image_461fa222 (1)" src="https://github.com/user-attachments/assets/1f40d26f-fdc9-474b-8b13-cf2c965ba931" />
+<img width="1344" height="756" alt="QuickWallet Banner" src="https://github.com/user-attachments/assets/1f40d26f-fdc9-474b-8b13-cf2c965ba931" />
 
 # QuickWallet (Google Pay Edition)
 
@@ -9,7 +9,7 @@ LSPosed module to launch **Google Wallet** contactless payment screen (`Presenta
 ---
 
 ## Features & Changes in This Fork
-- **Independent Package (`com.mrsamagm.quickwallet`):** Can be installed alongside the original module without signature conflicts.
+- **Independent Package (`io.github.mrsamagm.quickwallet`):** Can be installed alongside the original module without signature conflicts.
 - **Google Wallet Integration:** Hooks `PowerKeyRule` / `ShortCutActionsUtils` inside `system_server` (`android`) and launches `com.google.android.apps.wallet.pmode.PresentationModeActivity`.
 - **Smart Haptic Feedback:** Delivers a crisp tactile pulse (`VibrationEffect.createOneShot`) upon gesture trigger and again right when the payment card appears after unlocking.
 - **2 Editions Available:**
@@ -31,17 +31,16 @@ LSPosed module to launch **Google Wallet** contactless payment screen (`Presenta
 3. Open **LSPosed Manager** -> **Modules** -> enable **QuickWallet GPay** and make sure **System Framework (`android`)** is selected in the scope.
 4. **Reboot your device.**
 
-
 ---
 
 ## Описание на русском
 
 LSPosed-модуль для запуска экрана бесконтактной оплаты **Google Кошелька (Google Wallet)** двойным нажатием кнопки питания на глобальных прошивках **Xiaomi HyperOS**.
 
-> **О форке:** Независимый форк модуля [Gnayoah/QuickWallet](https://github.com) (изначально созданного для китайского Mi Wallet). Переведён на собственный пакет (`com.mrsamagm.quickwallet`) для отсутствия конфликтов с оригиналом, адаптирован под глобальный Google Кошелёк, дополнен пробуждением/разблокировкой экрана и тактильным виброоткликом.
+> **О форке:** Независимый форк модуля [Gnayoah/QuickWallet](https://github.com) (изначально созданного для китайского Mi Wallet). Переведён на собственный пакет (`io.github.mrsamagm.quickwallet`) для отсутствия конфликтов с оригиналом, адаптирован под глобальный Google Кошелёк, дополнен пробуждением/разблокировкой экрана и тактильным виброоткликом.
 
 ### Основные возможности:
-- **Независимый пакет (`com.mrsamagm.quickwallet`):** не конфликтует по подписи с оригинальным модулем в репозитории LSPosed.
+- **Независимый пакет (`io.github.mrsamagm.quickwallet`):** не конфликтует по подписи с оригинальным модулем в репозитории LSPosed.
 - **Тактильный виброотклик:** чёткий одиночный импульс вибромотора при двойном нажатии кнопки и повторный отклик в момент появления карты после разблокировки.
 - **2 варианта на выбор:**
   - **Blocked Screen (Полная версия):** работает как на разблокированном, так и на заблокированном/выключенном экране (пробуждает дисплей, поднимает системный экран ввода биометрии/ПИН-кода и сразу после разблокировки открывает карту).
@@ -50,8 +49,7 @@ LSPosed-модуль для запуска экрана бесконтактно
 
 ### Установка:
 1. Скачайте нужный APK во вкладке [**Releases**](https://github.com):
-   - **`QuickWallet-v1.1-all-and-blocked-screen.apk`** — полная версия (работает как на разблокированном, так и на заблокированном/выключенном экране).
-   - **`QuickWallet-v1.1-all-unlocked-only.apk`** — облегчённая версия (работает только на разблокированном экране).
+   - **`QuickWallet-v1.0-all-and-blocked-screen.apk`** — полная версия (работает как на разблокированном, так и на заблокированном/выключенном экране).
+   - **`QuickWallet-v1.0-all-unlocked-only.apk`** — облегчённая версия (работает только на разблокированном экране).
 2. Установите APK, активируйте модуль **QuickWallet GPay** в **LSPosed** (в области действия должна быть отмечена **Система Android / `android`**).
 3. **Перезагрузите смартфон.**
-
