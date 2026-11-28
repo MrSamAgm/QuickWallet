@@ -4,7 +4,7 @@
 
 LSPosed module to launch **Google Wallet** contactless payment screen (`PresentationModeActivity`) by double-pressing the power button on **Xiaomi HyperOS (Global)** — similar to Apple Pay on iOS or Google Pixel.
 
-> **Fork Notice:** This is an independent fork of [Gnayoah/QuickWallet](https://github.com) (originally designed for Chinese Mi Wallet). Rewritten under a new package name (`com.mrsamagm.quickwallet`) so it does not conflict with the original module, adapted for Global HyperOS & Google Wallet, and enhanced with native screen-wake/unlock handling and haptic feedback.
+> **Fork Notice:** This is an independent fork of [Gnayoah/QuickWallet](https://github.com) (originally designed for Chinese Mi Wallet). Rewritten under a new package name (`io.github.mrsamagm.quickwallet`) so it does not conflict with the original module, adapted for Global HyperOS & Google Wallet, and enhanced with native screen-wake/unlock handling and haptic feedback.
 
 ---
 
