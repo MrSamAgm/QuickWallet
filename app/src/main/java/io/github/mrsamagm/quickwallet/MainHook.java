@@ -243,6 +243,8 @@ public class MainHook implements IXposedHookLoadPackage {
         try {
             prefs.reload();
             String targetPkg = prefs.getString(SettingsActivity.KEY_TARGET_PKG, WALLET_PKG);
+            String targetAct = prefs.getString(SettingsActivity.KEY_TARGET_ACTIVITY, WALLET_ACTIVITY);
+
             if (targetPkg == null || targetPkg.isEmpty()) {
                 targetPkg = WALLET_PKG;
             }
@@ -251,10 +253,17 @@ public class MainHook implements IXposedHookLoadPackage {
             Intent intent = null;
             int flags = Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP;
 
-            if (WALLET_PKG.equals(targetPkg)) {
+            if (WALLET_PKG.equals(targetPkg) && (targetAct == null || targetAct.isEmpty() || WALLET_ACTIVITY.equals(targetAct))) {
                 Intent quickDraw = new Intent(WALLET_ACTION).setClassName(WALLET_PKG, WALLET_ACTIVITY);
                 if (pm.resolveActivity(quickDraw, 0) != null) {
                     intent = quickDraw;
+                }
+            }
+
+            if (intent == null && targetAct != null && !targetAct.isEmpty()) {
+                Intent explicit = new Intent().setClassName(targetPkg, targetAct);
+                if (pm.resolveActivity(explicit, 0) != null) {
+                    intent = explicit;
                 }
             }
 
