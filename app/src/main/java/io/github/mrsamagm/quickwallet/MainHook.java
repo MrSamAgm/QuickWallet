@@ -21,6 +21,7 @@ import java.lang.reflect.Method;
 
 import de.robv.android.xposed.IXposedHookLoadPackage;
 import de.robv.android.xposed.XC_MethodHook;
+import de.robv.android.xposed.XSharedPreferences;
 import de.robv.android.xposed.XposedBridge;
 import de.robv.android.xposed.XposedHelpers;
 import de.robv.android.xposed.callbacks.XC_LoadPackage;
@@ -28,11 +29,15 @@ import de.robv.android.xposed.callbacks.XC_LoadPackage;
 public class MainHook implements IXposedHookLoadPackage {
 
     private static final String TAG = "QuickWallet";
+    private static final String MODULE_PKG = "io.github.mrsamagm.quickwallet";
     private static final String WALLET_PKG = "com.google.android.apps.walletnfcrel";
     private static final String WALLET_ACTIVITY = "com.google.android.apps.wallet.pmode.PresentationModeActivity";
     private static final String WALLET_ACTION = "com.google.android.apps.wallet.main.QUICKDRAW";
     private static final String KEY_DOUBLE_POWER = "double_click_power_key";
     private static final String FUNC_WALLET = "google_pay";
+
+    private static final XSharedPreferences prefs =
+            new XSharedPreferences(MODULE_PKG, SettingsActivity.PREFS_NAME);
 
     private static long lastLaunchTime = 0;
     private static BroadcastReceiver pendingUnlockReceiver = null;
@@ -46,12 +51,19 @@ public class MainHook implements IXposedHookLoadPackage {
         hookAospPowerPress(cl);
     }
 
+    private static boolean isModuleEnabled() {
+        prefs.reload();
+        return prefs.getBoolean(SettingsActivity.KEY_ENABLED, true);
+    }
+
     private void hookKeyRule(ClassLoader cl) {
         XC_MethodHook hook = new XC_MethodHook() {
             @Override
             protected void afterHookedMethod(MethodHookParam param) {
                 if (param.args != null && param.args.length > 0 && KEY_DOUBLE_POWER.equals(Array.get(param.args, 0))) {
-                    param.setResult(FUNC_WALLET);
+                    if (isModuleEnabled()) {
+                        param.setResult(FUNC_WALLET);
+                    }
                 }
             }
         };
@@ -81,6 +93,7 @@ public class MainHook implements IXposedHookLoadPackage {
                     protected void beforeHookedMethod(MethodHookParam param) {
                         for (Object arg : param.args) {
                             if (FUNC_WALLET.equals(arg)) {
+                                if (!isModuleEnabled()) return;
                                 if (launchWallet(param.thisObject)) param.setResult(Boolean.TRUE);
                                 return;
                             }
@@ -98,6 +111,7 @@ public class MainHook implements IXposedHookLoadPackage {
                 try {
                     for (Object arg : param.args) {
                         if (arg instanceof Integer && (Integer) arg == 2) {
+                            if (!isModuleEnabled()) return;
                             if (launchWallet(param.thisObject)) param.setResult(null);
                             return;
                         }
@@ -122,18 +136,29 @@ public class MainHook implements IXposedHookLoadPackage {
 
     private static boolean launchWallet(Object owner) {
         try {
+            prefs.reload();
+            if (!prefs.getBoolean(SettingsActivity.KEY_ENABLED, true)) {
+                return false;
+            }
+
+            final Context context = (Context) XposedHelpers.getObjectField(owner, "mContext");
+            KeyguardManager km = (KeyguardManager) context.getSystemService(Context.KEYGUARD_SERVICE);
+            boolean isLocked = (km != null && km.isKeyguardLocked());
+            boolean allowLocked = prefs.getBoolean(SettingsActivity.KEY_ALLOW_LOCKED, true);
+
+            // Если экран заблокирован, а работа на экране блокировки отключена в GUI
+            if (isLocked && !allowLocked) {
+                return false;
+            }
+
             long now = System.currentTimeMillis();
             if (now - lastLaunchTime < 800) return true;
             lastLaunchTime = now;
 
-            final Context context = (Context) XposedHelpers.getObjectField(owner, "mContext");
             triggerHaptic(context);
 
-            KeyguardManager km = (KeyguardManager) context.getSystemService(Context.KEYGUARD_SERVICE);
-            boolean isLocked = (km != null && km.isKeyguardLocked());
-
             if (!isLocked) {
-                openPresentationActivity(context);
+                openTargetApp(context);
                 return true;
             }
 
@@ -165,6 +190,9 @@ public class MainHook implements IXposedHookLoadPackage {
 
     private static void triggerHaptic(Context context) {
         try {
+            prefs.reload();
+            if (!prefs.getBoolean(SettingsActivity.KEY_VIBRATE, true)) return;
+
             Vibrator vibrator = null;
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 VibratorManager vm = (VibratorManager) context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE);
@@ -196,7 +224,7 @@ public class MainHook implements IXposedHookLoadPackage {
                     try { ctx.unregisterReceiver(this); } catch (Throwable ignored) {}
                     pendingUnlockReceiver = null;
                     triggerHaptic(ctx);
-                    openPresentationActivity(ctx);
+                    openTargetApp(ctx);
                 }
             }
         };
@@ -212,23 +240,38 @@ public class MainHook implements IXposedHookLoadPackage {
         }, 15000L);
     }
 
-    private static void openPresentationActivity(Context context) {
+    private static void openTargetApp(Context context) {
         try {
-            PackageManager pm = context.getPackageManager();
-            Intent intent = new Intent(WALLET_ACTION).setClassName(WALLET_PKG, WALLET_ACTIVITY);
-            int flags = Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP;
-
-            if (pm.resolveActivity(intent, 0) == null) {
-                intent = pm.getLaunchIntentForPackage(WALLET_PKG);
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED;
-            }
-            if (intent == null) return;
-
-            intent.addFlags(flags);
-            UserHandle user = UserHandle.getUserHandleForUid(-2);
-            XposedHelpers.callMethod(context, "startActivityAsUser", intent, user);
-        } catch (Throwable t) {
-            XposedBridge.log(TAG + ": openPresentationActivity failed " + t);
+            prefs.reload();
+            String targetPkg = prefs.getString(SettingsActivity.KEY_TARGET_PKG, WALLET_PKG);
+                    if (targetPkg == null || targetPkg.isEmpty()) {
+            targetPkg = WALLET_PKG;
         }
+
+        PackageManager pm = context.getPackageManager();
+        Intent intent = null;
+        int flags = Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP;
+
+        // Если выбран Google Кошелёк — пробуем открыть сразу быстрый экран оплаты (PresentationMode)
+        if (WALLET_PKG.equals(targetPkg)) {
+            Intent quickDraw = new Intent(WALLET_ACTION).setClassName(WALLET_PKG, WALLET_ACTIVITY);
+            if (pm.resolveActivity(quickDraw, 0) != null) {
+                intent = quickDraw;
+            }
+        }
+
+        // Для любого другого приложения (или если PresentationMode недоступен)
+        if (intent == null) {
+            intent = pm.getLaunchIntentForPackage(targetPkg);
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED;
+        }
+        if (intent == null) return;
+
+        intent.addFlags(flags);
+        UserHandle user = UserHandle.getUserHandleForUid(-2);
+        XposedHelpers.callMethod(context, "startActivityAsUser", intent, user);
+    } catch (Throwable t) {
+        XposedBridge.log(TAG + ": openTargetApp failed " + t);
     }
+}
 }
