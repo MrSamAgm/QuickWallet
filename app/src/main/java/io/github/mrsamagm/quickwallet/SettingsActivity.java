@@ -13,6 +13,7 @@ import android.content.res.Configuration;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.text.Editable;
 import android.text.TextWatcher;
@@ -92,36 +93,48 @@ public class SettingsActivity extends Activity {
         root.setPadding(pad, dp(48), pad, pad);
         scrollView.addView(root);
 
-        LinearLayout headerRow = new LinearLayout(this);
-        headerRow.setOrientation(LinearLayout.HORIZONTAL);
-        headerRow.setGravity(Gravity.CENTER_VERTICAL);
-
         TextView titleView = new TextView(this);
-        titleView.setText(localizedContext.getString(R.string.settings_title));
-        titleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 24);
+        titleView.setText(localizedContext.getString(R.string.settings_title) + " (v1.1)");
+        titleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22);
         titleView.setTypeface(null, Typeface.BOLD);
-        LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(
-                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-        titleParams.setMarginEnd(dp(8));
-        titleView.setLayoutParams(titleParams);
-        headerRow.addView(titleView);
-
-        Button langBtn = new Button(this);
-        langBtn.setText("auto".equals(savedLang) ? "Auto" : ("ru".equals(savedLang) ? "RU" : "EN"));
-        langBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        langBtn.setAllCaps(false);
-        langBtn.setMinWidth(dp(64));
-        langBtn.setOnClickListener(v -> showLanguageDialog(isRu));
-        headerRow.addView(langBtn);
-
-        root.addView(headerRow);
+        root.addView(titleView);
 
         TextView statusView = new TextView(this);
         statusView.setText(localizedContext.getString(isXposedActive ? R.string.status_active : R.string.status_inactive));
         statusView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         statusView.setTextColor(isXposedActive ? Color.parseColor("#2E7D32") : Color.parseColor("#C62828"));
-        statusView.setPadding(0, dp(6), 0, dp(20));
+        statusView.setPadding(0, dp(6), 0, dp(14));
         root.addView(statusView);
+
+        LinearLayout langRow = new LinearLayout(this);
+        langRow.setOrientation(LinearLayout.HORIZONTAL);
+        langRow.setGravity(Gravity.CENTER_VERTICAL);
+        langRow.setPadding(0, dp(4), 0, dp(8));
+
+        TextView langLabel = new TextView(this);
+        langLabel.setText("Language / Язык");
+        langLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        langLabel.setTypeface(null, Typeface.BOLD);
+        langLabel.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        langRow.addView(langLabel);
+
+        TextView langPill = new TextView(this);
+        String langDisplay = "auto".equals(savedLang) ? "Auto" : ("ru".equals(savedLang) ? "Русский" : "English");
+        langPill.setText(langDisplay);
+        langPill.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        langPill.setTypeface(null, Typeface.BOLD);
+        langPill.setTextColor(Color.WHITE);
+        langPill.setPadding(dp(16), dp(8), dp(16), dp(8));
+        GradientDrawable pillBg = new GradientDrawable();
+        pillBg.setColor(Color.parseColor("#1976D2"));
+        pillBg.setCornerRadius(dp(18));
+        langPill.setBackground(pillBg);
+        langRow.addView(langPill);
+
+        langRow.setOnClickListener(v -> showLanguageDialog(isRu));
+        root.addView(langRow);
+
+        addDivider(root);
 
         addSwitchRow(root,
                 localizedContext.getString(R.string.pref_enabled_title),
