@@ -10,7 +10,6 @@ import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.content.res.Configuration;
-import android.content.res.Resources;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
@@ -76,10 +75,13 @@ public class SettingsActivity extends Activity {
             isXposedActive = false;
         }
 
-        applySavedLocale();
         super.onCreate(savedInstanceState);
 
-        boolean isRu = isRussianLocale();
+        String savedLang = prefs.getString(KEY_APP_LANG, "auto");
+        boolean isRu = "ru".equals(savedLang)
+                || ("auto".equals(savedLang) && "ru".equalsIgnoreCase(Locale.getDefault().getLanguage()));
+
+        Context localizedContext = getLocalizedContext(savedLang);
 
         ScrollView scrollView = new ScrollView(this);
         scrollView.setFillViewport(true);
@@ -95,54 +97,58 @@ public class SettingsActivity extends Activity {
         headerRow.setGravity(Gravity.CENTER_VERTICAL);
 
         TextView titleView = new TextView(this);
-        titleView.setText(R.string.settings_title);
+        titleView.setText(localizedContext.getString(R.string.settings_title));
         titleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 24);
         titleView.setTypeface(null, Typeface.BOLD);
-        titleView.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        titleParams.setMarginEnd(dp(8));
+        titleView.setLayoutParams(titleParams);
         headerRow.addView(titleView);
 
         Button langBtn = new Button(this);
-        String savedLang = prefs.getString(KEY_APP_LANG, "auto");
         langBtn.setText("auto".equals(savedLang) ? "Auto" : ("ru".equals(savedLang) ? "RU" : "EN"));
-        langBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        langBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        langBtn.setAllCaps(false);
+        langBtn.setMinWidth(dp(64));
         langBtn.setOnClickListener(v -> showLanguageDialog(isRu));
         headerRow.addView(langBtn);
 
         root.addView(headerRow);
 
         TextView statusView = new TextView(this);
-        statusView.setText(isXposedActive ? R.string.status_active : R.string.status_inactive);
+        statusView.setText(localizedContext.getString(isXposedActive ? R.string.status_active : R.string.status_inactive));
         statusView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         statusView.setTextColor(isXposedActive ? Color.parseColor("#2E7D32") : Color.parseColor("#C62828"));
         statusView.setPadding(0, dp(6), 0, dp(20));
         root.addView(statusView);
 
         addSwitchRow(root,
-                getString(R.string.pref_enabled_title),
-                getString(R.string.pref_enabled_desc),
+                localizedContext.getString(R.string.pref_enabled_title),
+                localizedContext.getString(R.string.pref_enabled_desc),
                 prefs.getBoolean(KEY_ENABLED, true),
-                checked -> saveBool(KEY_ENABLED, checked));
+                checked -> saveBool(KEY_ENABLED, checked, localizedContext));
 
         addDivider(root);
 
         addSwitchRow(root,
-                getString(R.string.pref_locked_title),
-                getString(R.string.pref_locked_desc),
+                localizedContext.getString(R.string.pref_locked_title),
+                localizedContext.getString(R.string.pref_locked_desc),
                 prefs.getBoolean(KEY_ALLOW_LOCKED, true),
-                checked -> saveBool(KEY_ALLOW_LOCKED, checked));
+                checked -> saveBool(KEY_ALLOW_LOCKED, checked, localizedContext));
 
         addDivider(root);
 
         addSwitchRow(root,
-                getString(R.string.pref_vibrate_title),
-                getString(R.string.pref_vibrate_desc),
+                localizedContext.getString(R.string.pref_vibrate_title),
+                localizedContext.getString(R.string.pref_vibrate_desc),
                 prefs.getBoolean(KEY_VIBRATE, true),
-                checked -> saveBool(KEY_VIBRATE, checked));
+                checked -> saveBool(KEY_VIBRATE, checked, localizedContext));
 
         addDivider(root);
 
         TextView appTitle = new TextView(this);
-        appTitle.setText(R.string.pref_app_title);
+        appTitle.setText(localizedContext.getString(R.string.pref_app_title));
         appTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
         appTitle.setTypeface(null, Typeface.BOLD);
         appTitle.setPadding(0, dp(8), 0, dp(4));
@@ -158,12 +164,12 @@ public class SettingsActivity extends Activity {
         btnRow.setOrientation(LinearLayout.HORIZONTAL);
 
         Button selectBtn = new Button(this);
-        selectBtn.setText(R.string.pref_app_select_btn);
-        selectBtn.setOnClickListener(v -> showAppPicker(currentAppView, isRu));
+        selectBtn.setText(localizedContext.getString(R.string.pref_app_select_btn));
+        selectBtn.setOnClickListener(v -> showAppPicker(currentAppView, isRu, localizedContext));
         btnRow.addView(selectBtn);
 
         Button resetBtn = new Button(this);
-        resetBtn.setText(R.string.pref_app_reset_btn);
+        resetBtn.setText(localizedContext.getString(R.string.pref_app_reset_btn));
         LinearLayout.LayoutParams resetParams = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT);
@@ -172,7 +178,7 @@ public class SettingsActivity extends Activity {
         resetBtn.setOnClickListener(v -> {
             prefs.edit().putString(KEY_TARGET_PKG, DEFAULT_WALLET_PKG).apply();
             updateAppLabel(currentAppView, DEFAULT_WALLET_PKG);
-            Toast.makeText(this, R.string.toast_saved, Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, localizedContext.getString(R.string.toast_saved), Toast.LENGTH_SHORT).show();
         });
         btnRow.addView(resetBtn);
 
@@ -180,23 +186,14 @@ public class SettingsActivity extends Activity {
         setContentView(scrollView);
     }
 
-    private void applySavedLocale() {
-        String lang = prefs.getString(KEY_APP_LANG, "auto");
-        if ("auto".equals(lang)) return;
-
+    private Context getLocalizedContext(String lang) {
+        if ("auto".equals(lang)) {
+            return this;
+        }
         Locale locale = new Locale(lang);
-        Locale.setDefault(locale);
-        Resources res = getResources();
-        Configuration config = new Configuration(res.getConfiguration());
+        Configuration config = new Configuration(getResources().getConfiguration());
         config.setLocale(locale);
-        res.updateConfiguration(config, res.getDisplayMetrics());
-    }
-
-    private boolean isRussianLocale() {
-        String lang = prefs.getString(KEY_APP_LANG, "auto");
-        if ("ru".equals(lang)) return true;
-        if ("en".equals(lang)) return false;
-        return "ru".equalsIgnoreCase(Locale.getDefault().getLanguage());
+        return createConfigurationContext(config);
     }
 
     private void showLanguageDialog(boolean isRu) {
@@ -216,9 +213,9 @@ public class SettingsActivity extends Activity {
                 .show();
     }
 
-    private void saveBool(String key, boolean value) {
+    private void saveBool(String key, boolean value, Context localizedContext) {
         prefs.edit().putBoolean(key, value).apply();
-        Toast.makeText(this, R.string.toast_saved, Toast.LENGTH_SHORT).show();
+        Toast.makeText(this, localizedContext.getString(R.string.toast_saved), Toast.LENGTH_SHORT).show();
     }
 
     private void updateAppLabel(TextView view, String pkg) {
@@ -274,7 +271,7 @@ public class SettingsActivity extends Activity {
         return result;
     }
 
-    private void showAppPicker(TextView currentAppView, boolean isRu) {
+    private void showAppPicker(TextView currentAppView, boolean isRu, Context localizedContext) {
         List<AppEntry> allApps = loadLaunchableApps();
         List<AppEntry> filteredApps = new ArrayList<>(allApps);
 
@@ -379,9 +376,9 @@ public class SettingsActivity extends Activity {
         });
 
         AlertDialog dialog = new AlertDialog.Builder(this)
-                .setTitle(R.string.dialog_select_app_title)
+                .setTitle(localizedContext.getString(R.string.dialog_select_app_title))
                 .setView(container)
-                .setNeutralButton(isRu ? "Ввести вручную" : "Enter manually", (d, w) -> showManualPackageDialog(currentAppView, isRu))
+                .setNeutralButton(isRu ? "Ввести вручную" : "Enter manually", (d, w) -> showManualPackageDialog(currentAppView, isRu, localizedContext))
                 .setNegativeButton(android.R.string.cancel, null)
                 .create();
 
@@ -389,14 +386,14 @@ public class SettingsActivity extends Activity {
             AppEntry selected = filteredApps.get(position);
             prefs.edit().putString(KEY_TARGET_PKG, selected.packageName).apply();
             updateAppLabel(currentAppView, selected.packageName);
-            Toast.makeText(this, R.string.toast_saved, Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, localizedContext.getString(R.string.toast_saved), Toast.LENGTH_SHORT).show();
             dialog.dismiss();
         });
 
         dialog.show();
     }
 
-    private void showManualPackageDialog(TextView currentAppView, boolean isRu) {
+    private void showManualPackageDialog(TextView currentAppView, boolean isRu, Context localizedContext) {
         final EditText input = new EditText(this);
         input.setHint("com.example.wallet");
         input.setSingleLine(true);
@@ -415,7 +412,7 @@ public class SettingsActivity extends Activity {
                     if (!pkg.isEmpty()) {
                         prefs.edit().putString(KEY_TARGET_PKG, pkg).apply();
                         updateAppLabel(currentAppView, pkg);
-                        Toast.makeText(this, R.string.toast_saved, Toast.LENGTH_SHORT).show();
+                        Toast.makeText(this, localizedContext.getString(R.string.toast_saved), Toast.LENGTH_SHORT).show();
                     }
                 })
                 .setNegativeButton(android.R.string.cancel, null)
