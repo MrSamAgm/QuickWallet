@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">QuickWallet GPay</string>
-    <string name="module_desc">Double-press power button to open Google Wallet on Xiaomi HyperOS</string>
+    <string name="app_name">Quick Pay</string>
+    <string name="module_desc">Double-press power button to open Google Wallet or payment apps on Xiaomi HyperOS</string>
 
-    <string name="settings_title">QuickWallet Settings</string>
-    <string name="status_active">Module is active (XSharedPreferences connected)</string>
+    <string name="settings_title">Settings</string>
+    <string name="status_active">Module is active</string>
     <string name="status_inactive">Module is not active! Enable it in LSPosed and reboot.</string>
 
     <string name="pref_enabled_title">Enable module</string>
@@ -16,9 +16,9 @@
     <string name="pref_vibrate_title">Haptic feedback</string>
     <string name="pref_vibrate_desc">Short vibration on trigger and unlock</string>
 
-    <string name="pref_app_title">Target payment app</string>
-    <string name="pref_app_select_btn">Select another app</string>
-    <string name="pref_app_reset_btn">Reset to Google Wallet</string>
-    <string name="dialog_select_app_title">Choose payment app</string>
-    <string name="toast_saved">Settings applied immediately</string>
+    <string name="pref_app_title">Payment activity / wallet</string>
+    <string name="pref_app_select_btn">Select payment</string>
+    <string name="pref_app_reset_btn">Google Wallet</string>
+    <string name="dialog_select_app_title">Choose payment Activity</string>
+    <string name="toast_saved">Settings applied</string>
 </resources>
