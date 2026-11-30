@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">QuickWallet GPay</string>
-    <string name="module_desc">Запуск Google Кошелька по двойному нажатию кнопки питания на Xiaomi HyperOS</string>
+    <string name="app_name">Quick Pay</string>
+    <string name="module_desc">Запуск Google Кошелька или платёжных приложений по двойному нажатию кнопки питания на Xiaomi HyperOS</string>
 
-    <string name="settings_title">Настройки QuickWallet</string>
-    <string name="status_active">Модуль активен (настройки применяются без перезагрузки)</string>
+    <string name="settings_title">Настройки</string>
+    <string name="status_active">Модуль активен</string>
     <string name="status_inactive">Модуль не активен! Включите его в LSPosed и перезагрузите устройство.</string>
 
     <string name="pref_enabled_title">Включить модуль</string>
@@ -16,9 +16,9 @@
     <string name="pref_vibrate_title">Виброотклик</string>
     <string name="pref_vibrate_desc">Короткая вибрация при срабатывании и разблокировке</string>
 
-    <string name="pref_app_title">Платёжное приложение</string>
-    <string name="pref_app_select_btn">Выбрать другое приложение</string>
-    <string name="pref_app_reset_btn">Сбросить на Google Кошелёк</string>
-    <string name="dialog_select_app_title">Выберите приложение</string>
+    <string name="pref_app_title">Activity оплаты / кошелёк</string>
+    <string name="pref_app_select_btn">Выбрать оплату</string>
+    <string name="pref_app_reset_btn">Google Кошелёк</string>
+    <string name="dialog_select_app_title">Выберите Activity оплаты</string>
     <string name="toast_saved">Настройки применены</string>
 </resources>
