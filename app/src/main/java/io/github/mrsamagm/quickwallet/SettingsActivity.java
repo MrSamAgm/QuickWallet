@@ -78,38 +78,32 @@ public class SettingsActivity extends Activity {
         super.onCreate(savedInstanceState);
 
         String savedLang = prefs.getString(KEY_APP_LANG, "auto");
-        final boolean isRu = "ru".equals(savedLang)
+        boolean isRu = "ru".equals(savedLang)
                 || ("auto".equals(savedLang) && "ru".equalsIgnoreCase(Locale.getDefault().getLanguage()));
 
         ScrollView scrollView = new ScrollView(this);
         scrollView.setFillViewport(true);
+        scrollView.setFitsSystemWindows(true);
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         int pad = dp(20);
-        root.setPadding(pad, dp(24), pad, pad);
+        root.setPadding(pad, dp(84), pad, pad);
         scrollView.addView(root);
 
         TextView titleView = new TextView(this);
-        titleView.setText(isRu ? "Настройки QuickWallet" : "QuickWallet Settings");
-        titleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 24);
+        titleView.setText(isRu ? "Настройки QuickWallet (v1.1)" : "QuickWallet Settings (v1.1)");
+        titleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22);
         titleView.setTypeface(null, Typeface.BOLD);
         root.addView(titleView);
 
         TextView statusView = new TextView(this);
-        if (isXposedActive) {
-            statusView.setText(isRu
-                    ? "Модуль активен (настройки применяются без перезагрузки)"
-                    : "Module is active (XSharedPreferences connected)");
-            statusView.setTextColor(Color.parseColor("#2E7D32"));
-        } else {
-            statusView.setText(isRu
-                    ? "Модуль не активен! Включите его в LSPosed и перезагрузите устройство."
-                    : "Module is not active! Enable it in LSPosed and reboot.");
-            statusView.setTextColor(Color.parseColor("#C62828"));
-        }
+        statusView.setText(isXposedActive
+                ? (isRu ? "Модуль активен (настройки применяются без перезагрузки)" : "Module is active (XSharedPreferences connected)")
+                : (isRu ? "Модуль не активен! Включите его в LSPosed и перезагрузите устройство." : "Module is not active! Enable it in LSPosed and reboot."));
         statusView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        statusView.setPadding(0, dp(8), 0, dp(16));
+        statusView.setTextColor(isXposedActive ? Color.parseColor("#2E7D32") : Color.parseColor("#C62828"));
+        statusView.setPadding(0, dp(6), 0, dp(14));
         root.addView(statusView);
 
         LinearLayout langRow = new LinearLayout(this);
@@ -197,7 +191,7 @@ public class SettingsActivity extends Activity {
         resetBtn.setOnClickListener(v -> {
             prefs.edit().putString(KEY_TARGET_PKG, DEFAULT_WALLET_PKG).apply();
             updateAppLabel(currentAppView, DEFAULT_WALLET_PKG);
-            showSavedToast(isRu);
+            Toast.makeText(this, isRu ? "Настройки применены" : "Settings applied immediately", Toast.LENGTH_SHORT).show();
         });
         btnRow.addView(resetBtn);
 
@@ -224,10 +218,6 @@ public class SettingsActivity extends Activity {
 
     private void saveBool(String key, boolean value, boolean isRu) {
         prefs.edit().putBoolean(key, value).apply();
-        showSavedToast(isRu);
-    }
-
-    private void showSavedToast(boolean isRu) {
         Toast.makeText(this, isRu ? "Настройки применены" : "Settings applied immediately", Toast.LENGTH_SHORT).show();
     }
 
@@ -399,7 +389,7 @@ public class SettingsActivity extends Activity {
             AppEntry selected = filteredApps.get(position);
             prefs.edit().putString(KEY_TARGET_PKG, selected.packageName).apply();
             updateAppLabel(currentAppView, selected.packageName);
-            showSavedToast(isRu);
+            Toast.makeText(this, isRu ? "Настройки применены" : "Settings applied immediately", Toast.LENGTH_SHORT).show();
             dialog.dismiss();
         });
 
@@ -425,7 +415,7 @@ public class SettingsActivity extends Activity {
                     if (!pkg.isEmpty()) {
                         prefs.edit().putString(KEY_TARGET_PKG, pkg).apply();
                         updateAppLabel(currentAppView, pkg);
-                        showSavedToast(isRu);
+                        Toast.makeText(this, isRu ? "Настройки применены" : "Settings applied immediately", Toast.LENGTH_SHORT).show();
                     }
                 })
                 .setNegativeButton(android.R.string.cancel, null)
