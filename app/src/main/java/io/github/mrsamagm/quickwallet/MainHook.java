@@ -1,11 +1,19 @@
 package io.github.mrsamagm.quickwallet;
 
+import android.app.ActivityManager;
 import android.app.KeyguardManager;
 import android.content.BroadcastReceiver;
+import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.pm.PackageManager;
+import android.hardware.Sensor;
+import android.hardware.SensorEvent;
+import android.hardware.SensorEventListener;
+import android.hardware.SensorManager;
+import android.media.AudioManager;
+import android.nfc.NfcAdapter;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
@@ -18,6 +26,8 @@ import android.os.VibratorManager;
 
 import java.lang.reflect.Array;
 import java.lang.reflect.Method;
+import java.util.List;
+import java.util.Locale;
 
 import de.robv.android.xposed.IXposedHookLoadPackage;
 import de.robv.android.xposed.XC_MethodHook;
@@ -41,6 +51,7 @@ public class MainHook implements IXposedHookLoadPackage {
 
     private static long lastLaunchTime = 0;
     private static BroadcastReceiver pendingUnlockReceiver = null;
+    private static Runnable pendingNfcDisableTask = null;
 
     @Override
     public void handleLoadPackage(XC_LoadPackage.LoadPackageParam lpparam) {
@@ -142,6 +153,17 @@ public class MainHook implements IXposedHookLoadPackage {
             }
 
             final Context context = (Context) XposedHelpers.getObjectField(owner, "mContext");
+
+            // 1. Исключение во время звонка
+            if (prefs.getBoolean(SettingsActivity.KEY_IGNORE_CALL, true) && isInCall(context)) {
+                return false;
+            }
+
+            // 2. Исключение при активной камере
+            if (prefs.getBoolean(SettingsActivity.KEY_IGNORE_CAMERA, true) && isCameraForeground(context)) {
+                return false;
+            }
+
             KeyguardManager km = (KeyguardManager) context.getSystemService(Context.KEYGUARD_SERVICE);
             boolean isLocked = (km != null && km.isKeyguardLocked());
             boolean allowLocked = prefs.getBoolean(SettingsActivity.KEY_ALLOW_LOCKED, true);
@@ -150,41 +172,161 @@ public class MainHook implements IXposedHookLoadPackage {
                 return false;
             }
 
+            int debounceMs = prefs.getInt(SettingsActivity.KEY_DEBOUNCE_MS, 800);
             long now = System.currentTimeMillis();
-            if (now - lastLaunchTime < 800) return true;
+            if (now - lastLaunchTime < debounceMs) return true;
             lastLaunchTime = now;
 
-            triggerHaptic(context);
+            PowerManager pm = (PowerManager) context.getSystemService(Context.POWER_SERVICE);
+            boolean isScreenOff = (pm != null && !pm.isInteractive());
 
-            if (!isLocked) {
-                openTargetApp(context);
+            // 3. Защита от кармана при выключенном экране
+            if (isScreenOff && prefs.getBoolean(SettingsActivity.KEY_POCKET_MODE, true)) {
+                checkProximityAndProceed(context, pm, isLocked);
                 return true;
             }
 
-            PowerManager pm = (PowerManager) context.getSystemService(Context.POWER_SERVICE);
-            if (pm != null && !pm.isInteractive()) {
-                XposedHelpers.callMethod(pm, "wakeUp", SystemClock.uptimeMillis(), 1, "QuickPay");
-            }
-
-            registerUnlockListener(context);
-
-            new Handler(Looper.getMainLooper()).postDelayed(() -> {
-                try {
-                    Class<?> wmg = XposedHelpers.findClass("android.view.WindowManagerGlobal", context.getClassLoader());
-                    Object wms = XposedHelpers.callStaticMethod(wmg, "getWindowManagerService");
-                    if (wms != null) {
-                        XposedHelpers.callMethod(wms, "dismissKeyguard", new Object[]{null, null});
-                    }
-                } catch (Throwable t) {
-                    XposedBridge.log(TAG + ": dismissKeyguard failed " + t);
-                }
-            }, 150);
-
+            executeLaunchFlow(context, pm, isLocked);
             return true;
         } catch (Throwable t) {
             XposedBridge.log(TAG + ": launch failed " + t);
             return false;
         }
+    }
+
+    private static void checkProximityAndProceed(final Context context, final PowerManager pm, final boolean isLocked) {
+        try {
+            final SensorManager sm = (SensorManager) context.getSystemService(Context.SENSOR_SERVICE);
+            final Sensor prox = (sm != null) ? sm.getDefaultSensor(Sensor.TYPE_PROXIMITY) : null;
+            if (sm == null || prox == null) {
+                executeLaunchFlow(context, pm, isLocked);
+                return;
+            }
+
+            final float maxRange = prox.getMaximumRange();
+            final Handler handler = new Handler(Looper.getMainLooper());
+            final boolean[] handled = {false};
+
+            final SensorEventListener listener = new SensorEventListener() {
+                @Override
+                public void onSensorChanged(SensorEvent event) {
+                    if (handled[0]) return;
+                    handled[0] = true;
+                    try { sm.unregisterListener(this); } catch (Throwable ignored) {}
+
+                    float dist = event.values[0];
+                    boolean isCovered = dist < Math.min(maxRange, 5.0f);
+                    if (!isCovered) {
+                        executeLaunchFlow(context, pm, isLocked);
+                    }
+                }
+
+                @Override
+                public void onAccuracyChanged(Sensor sensor, int accuracy) {}
+            };
+
+            sm.registerListener(listener, prox, SensorManager.SENSOR_DELAY_FASTEST, handler);
+            handler.postDelayed(() -> {
+                if (!handled[0]) {
+                    handled[0] = true;
+                    try { sm.unregisterListener(listener); } catch (Throwable ignored) {}
+                    executeLaunchFlow(context, pm, isLocked);
+                }
+            }, 120L);
+        } catch (Throwable t) {
+            executeLaunchFlow(context, pm, isLocked);
+        }
+    }
+
+    private static void executeLaunchFlow(Context context, PowerManager pm, boolean isLocked) {
+        triggerHaptic(context);
+        handleAutoNfc(context);
+
+        if (!isLocked) {
+            openTargetApp(context);
+            return;
+        }
+
+        if (pm != null && !pm.isInteractive()) {
+            XposedHelpers.callMethod(pm, "wakeUp", SystemClock.uptimeMillis(), 1, "QuickPay");
+        }
+
+        registerUnlockListener(context);
+
+        new Handler(Looper.getMainLooper()).postDelayed(() -> {
+            try {
+                Class<?> wmg = XposedHelpers.findClass("android.view.WindowManagerGlobal", context.getClassLoader());
+                Object wms = XposedHelpers.callStaticMethod(wmg, "getWindowManagerService");
+                if (wms != null) {
+                    XposedHelpers.callMethod(wms, "dismissKeyguard", new Object[]{null, null});
+                }
+            } catch (Throwable t) {
+                XposedBridge.log(TAG + ": dismissKeyguard failed " + t);
+            }
+        }, 150);
+    }
+
+    private static void handleAutoNfc(final Context context) {
+        try {
+            prefs.reload();
+            if (!prefs.getBoolean(SettingsActivity.KEY_AUTO_NFC, false)) return;
+
+            final NfcAdapter nfc = NfcAdapter.getDefaultAdapter(context);
+            if (nfc == null || nfc.isEnabled()) return;
+
+            boolean enabledNow = (Boolean) XposedHelpers.callMethod(nfc, "enable");
+            if (!enabledNow) return;
+
+            int timeoutSec = prefs.getInt(SettingsActivity.KEY_NFC_TIMEOUT, 120);
+            if (timeoutSec > 0) {
+                final Handler handler = new Handler(Looper.getMainLooper());
+                if (pendingNfcDisableTask != null) {
+                    handler.removeCallbacks(pendingNfcDisableTask);
+                }
+                pendingNfcDisableTask = () -> {
+                    try {
+                        if (nfc.isEnabled()) {
+                            XposedHelpers.callMethod(nfc, "disable");
+                        }
+                    } catch (Throwable ignored) {
+                    } finally {
+                        pendingNfcDisableTask = null;
+                    }
+                };
+                handler.postDelayed(pendingNfcDisableTask, timeoutSec * 1000L);
+            }
+        } catch (Throwable t) {
+            XposedBridge.log(TAG + ": handleAutoNfc failed " + t);
+        }
+    }
+
+    private static boolean isInCall(Context context) {
+        try {
+            AudioManager am = (AudioManager) context.getSystemService(Context.AUDIO_SERVICE);
+            if (am == null) return false;
+            int mode = am.getMode();
+            return mode == AudioManager.MODE_IN_CALL || mode == AudioManager.MODE_IN_COMMUNICATION;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    @SuppressWarnings("deprecation")
+    private static boolean isCameraForeground(Context context) {
+        try {
+            ActivityManager am = (ActivityManager) context.getSystemService(Context.ACTIVITY_SERVICE);
+            if (am == null) return false;
+            List<ActivityManager.RunningTaskInfo> tasks = am.getRunningTasks(1);
+            if (tasks != null && !tasks.isEmpty()) {
+                ComponentName top = tasks.get(0).topActivity;
+                if (top != null) {
+                    String pkg = top.getPackageName().toLowerCase(Locale.ROOT);
+                    return pkg.contains("camera");
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return false;
     }
 
     private static void triggerHaptic(Context context) {
