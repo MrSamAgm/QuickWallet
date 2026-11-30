@@ -9,7 +9,6 @@ import android.content.SharedPreferences;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
-import android.content.res.Configuration;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
@@ -79,10 +78,8 @@ public class SettingsActivity extends Activity {
         super.onCreate(savedInstanceState);
 
         String savedLang = prefs.getString(KEY_APP_LANG, "auto");
-        boolean isRu = "ru".equals(savedLang)
+        final boolean isRu = "ru".equals(savedLang)
                 || ("auto".equals(savedLang) && "ru".equalsIgnoreCase(Locale.getDefault().getLanguage()));
-
-        Context localizedContext = getLocalizedContext(savedLang);
 
         ScrollView scrollView = new ScrollView(this);
         scrollView.setFillViewport(true);
@@ -90,20 +87,29 @@ public class SettingsActivity extends Activity {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         int pad = dp(20);
-        root.setPadding(pad, dp(48), pad, pad);
+        root.setPadding(pad, dp(24), pad, pad);
         scrollView.addView(root);
 
         TextView titleView = new TextView(this);
-        titleView.setText(localizedContext.getString(R.string.settings_title) + " (v1.1)");
-        titleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22);
+        titleView.setText(isRu ? "Настройки QuickWallet" : "QuickWallet Settings");
+        titleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 24);
         titleView.setTypeface(null, Typeface.BOLD);
         root.addView(titleView);
 
         TextView statusView = new TextView(this);
-        statusView.setText(localizedContext.getString(isXposedActive ? R.string.status_active : R.string.status_inactive));
+        if (isXposedActive) {
+            statusView.setText(isRu
+                    ? "Модуль активен (настройки применяются без перезагрузки)"
+                    : "Module is active (XSharedPreferences connected)");
+            statusView.setTextColor(Color.parseColor("#2E7D32"));
+        } else {
+            statusView.setText(isRu
+                    ? "Модуль не активен! Включите его в LSPosed и перезагрузите устройство."
+                    : "Module is not active! Enable it in LSPosed and reboot.");
+            statusView.setTextColor(Color.parseColor("#C62828"));
+        }
         statusView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        statusView.setTextColor(isXposedActive ? Color.parseColor("#2E7D32") : Color.parseColor("#C62828"));
-        statusView.setPadding(0, dp(6), 0, dp(14));
+        statusView.setPadding(0, dp(8), 0, dp(16));
         root.addView(statusView);
 
         LinearLayout langRow = new LinearLayout(this);
@@ -137,31 +143,31 @@ public class SettingsActivity extends Activity {
         addDivider(root);
 
         addSwitchRow(root,
-                localizedContext.getString(R.string.pref_enabled_title),
-                localizedContext.getString(R.string.pref_enabled_desc),
+                isRu ? "Включить модуль" : "Enable module",
+                isRu ? "Перехватывать двойное нажатие кнопки питания" : "Intercept double-press of the power button",
                 prefs.getBoolean(KEY_ENABLED, true),
-                checked -> saveBool(KEY_ENABLED, checked, localizedContext));
+                checked -> saveBool(KEY_ENABLED, checked, isRu));
 
         addDivider(root);
 
         addSwitchRow(root,
-                localizedContext.getString(R.string.pref_locked_title),
-                localizedContext.getString(R.string.pref_locked_desc),
+                isRu ? "Работать на заблокированном / выключенном экране" : "Work on locked / off screen",
+                isRu ? "Разбудить экран, запросить разблокировку и сразу открыть кошелёк" : "Wake screen, prompt unlock and launch wallet automatically",
                 prefs.getBoolean(KEY_ALLOW_LOCKED, true),
-                checked -> saveBool(KEY_ALLOW_LOCKED, checked, localizedContext));
+                checked -> saveBool(KEY_ALLOW_LOCKED, checked, isRu));
 
         addDivider(root);
 
         addSwitchRow(root,
-                localizedContext.getString(R.string.pref_vibrate_title),
-                localizedContext.getString(R.string.pref_vibrate_desc),
+                isRu ? "Виброотклик" : "Haptic feedback",
+                isRu ? "Короткая вибрация при срабатывании и разблокировке" : "Short vibration on trigger and unlock",
                 prefs.getBoolean(KEY_VIBRATE, true),
-                checked -> saveBool(KEY_VIBRATE, checked, localizedContext));
+                checked -> saveBool(KEY_VIBRATE, checked, isRu));
 
         addDivider(root);
 
         TextView appTitle = new TextView(this);
-        appTitle.setText(localizedContext.getString(R.string.pref_app_title));
+        appTitle.setText(isRu ? "Платёжное приложение" : "Target payment app");
         appTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
         appTitle.setTypeface(null, Typeface.BOLD);
         appTitle.setPadding(0, dp(8), 0, dp(4));
@@ -177,12 +183,12 @@ public class SettingsActivity extends Activity {
         btnRow.setOrientation(LinearLayout.HORIZONTAL);
 
         Button selectBtn = new Button(this);
-        selectBtn.setText(localizedContext.getString(R.string.pref_app_select_btn));
-        selectBtn.setOnClickListener(v -> showAppPicker(currentAppView, isRu, localizedContext));
+        selectBtn.setText(isRu ? "Выбрать другое приложение" : "Select another app");
+        selectBtn.setOnClickListener(v -> showAppPicker(currentAppView, isRu));
         btnRow.addView(selectBtn);
 
         Button resetBtn = new Button(this);
-        resetBtn.setText(localizedContext.getString(R.string.pref_app_reset_btn));
+        resetBtn.setText(isRu ? "Сбросить на Google Кошелёк" : "Reset to Google Wallet");
         LinearLayout.LayoutParams resetParams = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT);
@@ -191,22 +197,12 @@ public class SettingsActivity extends Activity {
         resetBtn.setOnClickListener(v -> {
             prefs.edit().putString(KEY_TARGET_PKG, DEFAULT_WALLET_PKG).apply();
             updateAppLabel(currentAppView, DEFAULT_WALLET_PKG);
-            Toast.makeText(this, localizedContext.getString(R.string.toast_saved), Toast.LENGTH_SHORT).show();
+            showSavedToast(isRu);
         });
         btnRow.addView(resetBtn);
 
         root.addView(btnRow);
         setContentView(scrollView);
-    }
-
-    private Context getLocalizedContext(String lang) {
-        if ("auto".equals(lang)) {
-            return this;
-        }
-        Locale locale = new Locale(lang);
-        Configuration config = new Configuration(getResources().getConfiguration());
-        config.setLocale(locale);
-        return createConfigurationContext(config);
     }
 
     private void showLanguageDialog(boolean isRu) {
@@ -226,9 +222,13 @@ public class SettingsActivity extends Activity {
                 .show();
     }
 
-    private void saveBool(String key, boolean value, Context localizedContext) {
+    private void saveBool(String key, boolean value, boolean isRu) {
         prefs.edit().putBoolean(key, value).apply();
-        Toast.makeText(this, localizedContext.getString(R.string.toast_saved), Toast.LENGTH_SHORT).show();
+        showSavedToast(isRu);
+    }
+
+    private void showSavedToast(boolean isRu) {
+        Toast.makeText(this, isRu ? "Настройки применены" : "Settings applied immediately", Toast.LENGTH_SHORT).show();
     }
 
     private void updateAppLabel(TextView view, String pkg) {
@@ -284,7 +284,7 @@ public class SettingsActivity extends Activity {
         return result;
     }
 
-    private void showAppPicker(TextView currentAppView, boolean isRu, Context localizedContext) {
+    private void showAppPicker(TextView currentAppView, boolean isRu) {
         List<AppEntry> allApps = loadLaunchableApps();
         List<AppEntry> filteredApps = new ArrayList<>(allApps);
 
@@ -389,9 +389,9 @@ public class SettingsActivity extends Activity {
         });
 
         AlertDialog dialog = new AlertDialog.Builder(this)
-                .setTitle(localizedContext.getString(R.string.dialog_select_app_title))
+                .setTitle(isRu ? "Выберите приложение" : "Choose payment app")
                 .setView(container)
-                .setNeutralButton(isRu ? "Ввести вручную" : "Enter manually", (d, w) -> showManualPackageDialog(currentAppView, isRu, localizedContext))
+                .setNeutralButton(isRu ? "Ввести вручную" : "Enter manually", (d, w) -> showManualPackageDialog(currentAppView, isRu))
                 .setNegativeButton(android.R.string.cancel, null)
                 .create();
 
@@ -399,14 +399,14 @@ public class SettingsActivity extends Activity {
             AppEntry selected = filteredApps.get(position);
             prefs.edit().putString(KEY_TARGET_PKG, selected.packageName).apply();
             updateAppLabel(currentAppView, selected.packageName);
-            Toast.makeText(this, localizedContext.getString(R.string.toast_saved), Toast.LENGTH_SHORT).show();
+            showSavedToast(isRu);
             dialog.dismiss();
         });
 
         dialog.show();
     }
 
-    private void showManualPackageDialog(TextView currentAppView, boolean isRu, Context localizedContext) {
+    private void showManualPackageDialog(TextView currentAppView, boolean isRu) {
         final EditText input = new EditText(this);
         input.setHint("com.example.wallet");
         input.setSingleLine(true);
@@ -425,7 +425,7 @@ public class SettingsActivity extends Activity {
                     if (!pkg.isEmpty()) {
                         prefs.edit().putString(KEY_TARGET_PKG, pkg).apply();
                         updateAppLabel(currentAppView, pkg);
-                        Toast.makeText(this, localizedContext.getString(R.string.toast_saved), Toast.LENGTH_SHORT).show();
+                        showSavedToast(isRu);
                     }
                 })
                 .setNegativeButton(android.R.string.cancel, null)
