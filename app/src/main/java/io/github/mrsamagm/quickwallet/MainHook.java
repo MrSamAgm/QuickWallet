@@ -146,7 +146,6 @@ public class MainHook implements IXposedHookLoadPackage {
             boolean isLocked = (km != null && km.isKeyguardLocked());
             boolean allowLocked = prefs.getBoolean(SettingsActivity.KEY_ALLOW_LOCKED, true);
 
-            // Если экран заблокирован, а работа на экране блокировки отключена в GUI
             if (isLocked && !allowLocked) {
                 return false;
             }
@@ -244,34 +243,32 @@ public class MainHook implements IXposedHookLoadPackage {
         try {
             prefs.reload();
             String targetPkg = prefs.getString(SettingsActivity.KEY_TARGET_PKG, WALLET_PKG);
-                    if (targetPkg == null || targetPkg.isEmpty()) {
-            targetPkg = WALLET_PKG;
-        }
-
-        PackageManager pm = context.getPackageManager();
-        Intent intent = null;
-        int flags = Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP;
-
-        // Если выбран Google Кошелёк — пробуем открыть сразу быстрый экран оплаты (PresentationMode)
-        if (WALLET_PKG.equals(targetPkg)) {
-            Intent quickDraw = new Intent(WALLET_ACTION).setClassName(WALLET_PKG, WALLET_ACTIVITY);
-            if (pm.resolveActivity(quickDraw, 0) != null) {
-                intent = quickDraw;
+            if (targetPkg == null || targetPkg.isEmpty()) {
+                targetPkg = WALLET_PKG;
             }
-        }
 
-        // Для любого другого приложения (или если PresentationMode недоступен)
-        if (intent == null) {
-            intent = pm.getLaunchIntentForPackage(targetPkg);
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED;
-        }
-        if (intent == null) return;
+            PackageManager pm = context.getPackageManager();
+            Intent intent = null;
+            int flags = Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP;
 
-        intent.addFlags(flags);
-        UserHandle user = UserHandle.getUserHandleForUid(-2);
-        XposedHelpers.callMethod(context, "startActivityAsUser", intent, user);
-    } catch (Throwable t) {
-        XposedBridge.log(TAG + ": openTargetApp failed " + t);
+            if (WALLET_PKG.equals(targetPkg)) {
+                Intent quickDraw = new Intent(WALLET_ACTION).setClassName(WALLET_PKG, WALLET_ACTIVITY);
+                if (pm.resolveActivity(quickDraw, 0) != null) {
+                    intent = quickDraw;
+                }
+            }
+
+            if (intent == null) {
+                intent = pm.getLaunchIntentForPackage(targetPkg);
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED;
+            }
+            if (intent == null) return;
+
+            intent.addFlags(flags);
+            UserHandle user = UserHandle.getUserHandleForUid(-2);
+            XposedHelpers.callMethod(context, "startActivityAsUser", intent, user);
+        } catch (Throwable t) {
+            XposedBridge.log(TAG + ": openTargetApp failed " + t);
+        }
     }
-}
 }
