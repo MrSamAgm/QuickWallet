@@ -1,9 +1,10 @@
 name: Build Release APK
 
 on:
+  workflow_dispatch: # Запуск вручную по кнопке во вкладке Actions
   push:
-    branches: [ '**' ]
-  workflow_dispatch:
+    tags:
+      - 'v*' # Автозапуск только при создании нового тега/релиза (например, v1.1)
 
 jobs:
   build:
