@@ -28,7 +28,7 @@ import de.robv.android.xposed.callbacks.XC_LoadPackage;
 
 public class MainHook implements IXposedHookLoadPackage {
 
-    private static final String TAG = "QuickWallet";
+    private static final String TAG = "QuickPay";
     private static final String MODULE_PKG = "io.github.mrsamagm.quickwallet";
     private static final String WALLET_PKG = "com.google.android.apps.walletnfcrel";
     private static final String WALLET_ACTIVITY = "com.google.android.apps.wallet.pmode.PresentationModeActivity";
@@ -163,7 +163,7 @@ public class MainHook implements IXposedHookLoadPackage {
 
             PowerManager pm = (PowerManager) context.getSystemService(Context.POWER_SERVICE);
             if (pm != null && !pm.isInteractive()) {
-                XposedHelpers.callMethod(pm, "wakeUp", SystemClock.uptimeMillis(), 1, "QuickWallet");
+                XposedHelpers.callMethod(pm, "wakeUp", SystemClock.uptimeMillis(), 1, "QuickPay");
             }
 
             registerUnlockListener(context);
@@ -242,28 +242,35 @@ public class MainHook implements IXposedHookLoadPackage {
     private static void openTargetApp(Context context) {
         try {
             prefs.reload();
-            String targetPkg = prefs.getString(SettingsActivity.KEY_TARGET_PKG, WALLET_PKG);
-            String targetAct = prefs.getString(SettingsActivity.KEY_TARGET_ACTIVITY, WALLET_ACTIVITY);
+            String savedTarget = prefs.getString(SettingsActivity.KEY_TARGET_PKG, WALLET_PKG + "/" + WALLET_ACTIVITY);
+            if (savedTarget == null || savedTarget.isEmpty()) {
+                savedTarget = WALLET_PKG + "/" + WALLET_ACTIVITY;
+            }
 
-            if (targetPkg == null || targetPkg.isEmpty()) {
-                targetPkg = WALLET_PKG;
+            String targetPkg = savedTarget;
+            String targetActivity = null;
+            int slashIdx = savedTarget.indexOf('/');
+            if (slashIdx > 0) {
+                targetPkg = savedTarget.substring(0, slashIdx).trim();
+                targetActivity = savedTarget.substring(slashIdx + 1).trim();
+                if (targetActivity.startsWith(".")) {
+                    targetActivity = targetPkg + targetActivity;
+                }
             }
 
             PackageManager pm = context.getPackageManager();
             Intent intent = null;
             int flags = Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP;
 
-            if (WALLET_PKG.equals(targetPkg) && (targetAct == null || targetAct.isEmpty() || WALLET_ACTIVITY.equals(targetAct))) {
+            if (WALLET_PKG.equals(targetPkg) && (targetActivity == null || WALLET_ACTIVITY.equals(targetActivity))) {
                 Intent quickDraw = new Intent(WALLET_ACTION).setClassName(WALLET_PKG, WALLET_ACTIVITY);
                 if (pm.resolveActivity(quickDraw, 0) != null) {
                     intent = quickDraw;
                 }
-            }
-
-            if (intent == null && targetAct != null && !targetAct.isEmpty()) {
-                Intent explicit = new Intent().setClassName(targetPkg, targetAct);
-                if (pm.resolveActivity(explicit, 0) != null) {
-                    intent = explicit;
+            } else if (targetActivity != null && !targetActivity.isEmpty()) {
+                Intent customAct = new Intent().setClassName(targetPkg, targetActivity);
+                if (pm.resolveActivity(customAct, 0) != null) {
+                    intent = customAct;
                 }
             }
 
