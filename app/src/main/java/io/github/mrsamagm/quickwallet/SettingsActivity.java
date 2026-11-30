@@ -4,16 +4,29 @@ import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Context;
+import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
+import android.content.res.Configuration;
+import android.content.res.Resources;
 import android.graphics.Color;
 import android.graphics.Typeface;
+import android.graphics.drawable.Drawable;
 import android.os.Bundle;
+import android.text.Editable;
+import android.text.TextWatcher;
 import android.util.TypedValue;
+import android.view.Gravity;
 import android.view.View;
+import android.view.ViewGroup;
+import android.widget.ArrayAdapter;
 import android.widget.Button;
+import android.widget.EditText;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.ListView;
 import android.widget.ScrollView;
 import android.widget.Switch;
 import android.widget.TextView;
@@ -22,7 +35,10 @@ import android.widget.Toast;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
+import java.util.Set;
 
 public class SettingsActivity extends Activity {
 
@@ -31,16 +47,27 @@ public class SettingsActivity extends Activity {
     public static final String KEY_ALLOW_LOCKED = "allow_locked_screen";
     public static final String KEY_VIBRATE = "vibrate_enabled";
     public static final String KEY_TARGET_PKG = "target_package";
+    public static final String KEY_APP_LANG = "app_language";
     public static final String DEFAULT_WALLET_PKG = "com.google.android.apps.walletnfcrel";
 
     private SharedPreferences prefs;
     private boolean isXposedActive = false;
 
+    private static class AppEntry {
+        final String label;
+        final String packageName;
+        final Drawable icon;
+
+        AppEntry(String label, String packageName, Drawable icon) {
+            this.label = label;
+            this.packageName = packageName;
+            this.icon = icon;
+        }
+    }
+
     @SuppressLint("WorldReadableFiles")
     @Override
     protected void onCreate(Bundle savedInstanceState) {
-        super.onCreate(savedInstanceState);
-
         try {
             prefs = getSharedPreferences(PREFS_NAME, Context.MODE_WORLD_READABLE);
             isXposedActive = true;
@@ -48,6 +75,11 @@ public class SettingsActivity extends Activity {
             prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
             isXposedActive = false;
         }
+
+        applySavedLocale();
+        super.onCreate(savedInstanceState);
+
+        boolean isRu = isRussianLocale();
 
         ScrollView scrollView = new ScrollView(this);
         scrollView.setFillViewport(true);
@@ -58,14 +90,26 @@ public class SettingsActivity extends Activity {
         root.setPadding(pad, dp(48), pad, pad);
         scrollView.addView(root);
 
-        // Заголовок
+        LinearLayout headerRow = new LinearLayout(this);
+        headerRow.setOrientation(LinearLayout.HORIZONTAL);
+        headerRow.setGravity(Gravity.CENTER_VERTICAL);
+
         TextView titleView = new TextView(this);
         titleView.setText(R.string.settings_title);
         titleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 24);
         titleView.setTypeface(null, Typeface.BOLD);
-        root.addView(titleView);
+        titleView.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        headerRow.addView(titleView);
 
-        // Статус модуля
+        Button langBtn = new Button(this);
+        String savedLang = prefs.getString(KEY_APP_LANG, "auto");
+        langBtn.setText("auto".equals(savedLang) ? "Auto" : ("ru".equals(savedLang) ? "RU" : "EN"));
+        langBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        langBtn.setOnClickListener(v -> showLanguageDialog(isRu));
+        headerRow.addView(langBtn);
+
+        root.addView(headerRow);
+
         TextView statusView = new TextView(this);
         statusView.setText(isXposedActive ? R.string.status_active : R.string.status_inactive);
         statusView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
@@ -73,7 +117,6 @@ public class SettingsActivity extends Activity {
         statusView.setPadding(0, dp(6), 0, dp(20));
         root.addView(statusView);
 
-        // 1. Включение модуля
         addSwitchRow(root,
                 getString(R.string.pref_enabled_title),
                 getString(R.string.pref_enabled_desc),
@@ -82,7 +125,6 @@ public class SettingsActivity extends Activity {
 
         addDivider(root);
 
-        // 2. Работа на заблокированном экране
         addSwitchRow(root,
                 getString(R.string.pref_locked_title),
                 getString(R.string.pref_locked_desc),
@@ -91,7 +133,6 @@ public class SettingsActivity extends Activity {
 
         addDivider(root);
 
-        // 3. Виброотклик
         addSwitchRow(root,
                 getString(R.string.pref_vibrate_title),
                 getString(R.string.pref_vibrate_desc),
@@ -100,7 +141,6 @@ public class SettingsActivity extends Activity {
 
         addDivider(root);
 
-        // 4. Выбор приложения
         TextView appTitle = new TextView(this);
         appTitle.setText(R.string.pref_app_title);
         appTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
@@ -119,7 +159,7 @@ public class SettingsActivity extends Activity {
 
         Button selectBtn = new Button(this);
         selectBtn.setText(R.string.pref_app_select_btn);
-        selectBtn.setOnClickListener(v -> showAppPicker(currentAppView));
+        selectBtn.setOnClickListener(v -> showAppPicker(currentAppView, isRu));
         btnRow.addView(selectBtn);
 
         Button resetBtn = new Button(this);
@@ -140,6 +180,42 @@ public class SettingsActivity extends Activity {
         setContentView(scrollView);
     }
 
+    private void applySavedLocale() {
+        String lang = prefs.getString(KEY_APP_LANG, "auto");
+        if ("auto".equals(lang)) return;
+
+        Locale locale = new Locale(lang);
+        Locale.setDefault(locale);
+        Resources res = getResources();
+        Configuration config = new Configuration(res.getConfiguration());
+        config.setLocale(locale);
+        res.updateConfiguration(config, res.getDisplayMetrics());
+    }
+
+    private boolean isRussianLocale() {
+        String lang = prefs.getString(KEY_APP_LANG, "auto");
+        if ("ru".equals(lang)) return true;
+        if ("en".equals(lang)) return false;
+        return "ru".equalsIgnoreCase(Locale.getDefault().getLanguage());
+    }
+
+    private void showLanguageDialog(boolean isRu) {
+        String[] labels = {
+                isRu ? "Системный (Auto)" : "System (Auto)",
+                "Русский",
+                "English"
+        };
+        String[] codes = {"auto", "ru", "en"};
+
+        new AlertDialog.Builder(this)
+                .setTitle(isRu ? "Язык интерфейса" : "Interface language")
+                .setItems(labels, (dialog, which) -> {
+                    prefs.edit().putString(KEY_APP_LANG, codes[which]).apply();
+                    recreate();
+                })
+                .show();
+    }
+
     private void saveBool(String key, boolean value) {
         prefs.edit().putBoolean(key, value).apply();
         Toast.makeText(this, R.string.toast_saved, Toast.LENGTH_SHORT).show();
@@ -150,45 +226,199 @@ public class SettingsActivity extends Activity {
             PackageManager pm = getPackageManager();
             ApplicationInfo ai = pm.getApplicationInfo(pkg, 0);
             CharSequence label = pm.getApplicationLabel(ai);
-            view.setText(label + " (" + pkg + ")");
+            view.setText(label + "\n(" + pkg + ")");
         } catch (PackageManager.NameNotFoundException e) {
             view.setText(pkg);
         }
     }
 
-    private void showAppPicker(TextView currentAppView) {
+    private List<AppEntry> loadLaunchableApps() {
         PackageManager pm = getPackageManager();
-        List<ApplicationInfo> allApps = pm.getInstalledApplications(0);
-        List<ApplicationInfo> launchableApps = new ArrayList<>();
+        List<AppEntry> result = new ArrayList<>();
+        Set<String> seenPackages = new HashSet<>();
 
-        for (ApplicationInfo app : allApps) {
-            if (pm.getLaunchIntentForPackage(app.packageName) != null) {
-                launchableApps.add(app);
+        Intent mainIntent = new Intent(Intent.ACTION_MAIN, null);
+        mainIntent.addCategory(Intent.CATEGORY_LAUNCHER);
+
+        List<ResolveInfo> resolveInfos = pm.queryIntentActivities(mainIntent, 0);
+        for (ResolveInfo ri : resolveInfos) {
+            if (ri.activityInfo == null) continue;
+            String pkg = ri.activityInfo.packageName;
+            if (seenPackages.contains(pkg)) continue;
+            seenPackages.add(pkg);
+
+            String label = ri.loadLabel(pm).toString();
+            Drawable icon = ri.loadIcon(pm);
+            result.add(new AppEntry(label, pkg, icon));
+        }
+
+        if (result.isEmpty()) {
+            List<ApplicationInfo> apps = pm.getInstalledApplications(0);
+            for (ApplicationInfo app : apps) {
+                if (pm.getLaunchIntentForPackage(app.packageName) != null && !seenPackages.contains(app.packageName)) {
+                    seenPackages.add(app.packageName);
+                    result.add(new AppEntry(
+                            pm.getApplicationLabel(app).toString(),
+                            app.packageName,
+                            pm.getApplicationIcon(app)));
+                }
             }
         }
 
-        Collections.sort(launchableApps, new Comparator<ApplicationInfo>() {
+        Collections.sort(result, new Comparator<AppEntry>() {
             @Override
-            public int compare(ApplicationInfo a, ApplicationInfo b) {
-                return pm.getApplicationLabel(a).toString()
-                        .compareToIgnoreCase(pm.getApplicationLabel(b).toString());
+            public int compare(AppEntry a, AppEntry b) {
+                return a.label.compareToIgnoreCase(b.label);
             }
         });
+        return result;
+    }
 
-        String[] items = new String[launchableApps.size()];
-        for (int i = 0; i < launchableApps.size(); i++) {
-            ApplicationInfo app = launchableApps.get(i);
-            items[i] = pm.getApplicationLabel(app) + "\n" + app.packageName;
+    private void showAppPicker(TextView currentAppView, boolean isRu) {
+        List<AppEntry> allApps = loadLaunchableApps();
+        List<AppEntry> filteredApps = new ArrayList<>(allApps);
+
+        LinearLayout container = new LinearLayout(this);
+        container.setOrientation(LinearLayout.VERTICAL);
+        container.setPadding(dp(16), dp(12), dp(16), dp(4));
+
+        EditText searchInput = new EditText(this);
+        searchInput.setHint(isRu ? "Поиск по названию или пакету..." : "Search by name or package...");
+        searchInput.setSingleLine(true);
+        container.addView(searchInput);
+
+        if (allApps.isEmpty()) {
+            TextView emptyHint = new TextView(this);
+            emptyHint.setText(isRu
+                    ? "Система скрыла список приложений. Выдайте модулю разрешение «Получение списка установленных приложений» в настройках HyperOS или введите пакет вручную ниже."
+                    : "System blocked the app list. Grant 'Get installed apps' permission in HyperOS settings or enter package name manually below.");
+            emptyHint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+            emptyHint.setPadding(0, dp(12), 0, dp(12));
+            container.addView(emptyHint);
         }
 
-        new AlertDialog.Builder(this)
+        ListView listView = new ListView(this);
+        LinearLayout.LayoutParams listParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(340));
+        listView.setLayoutParams(listParams);
+        container.addView(listView);
+
+        ArrayAdapter<AppEntry> adapter = new ArrayAdapter<AppEntry>(this, 0, filteredApps) {
+            @Override
+            public View getView(int position, View convertView, ViewGroup parent) {
+                LinearLayout row;
+                ImageView iconView;
+                TextView titleTv;
+                TextView pkgTv;
+
+                if (convertView == null) {
+                    row = new LinearLayout(SettingsActivity.this);
+                    row.setOrientation(LinearLayout.HORIZONTAL);
+                    row.setGravity(Gravity.CENTER_VERTICAL);
+                    row.setPadding(dp(4), dp(10), dp(4), dp(10));
+
+                    iconView = new ImageView(SettingsActivity.this);
+                    LinearLayout.LayoutParams iconParams = new LinearLayout.LayoutParams(dp(36), dp(36));
+                    iconParams.setMarginEnd(dp(12));
+                    iconView.setLayoutParams(iconParams);
+                    row.addView(iconView);
+
+                    LinearLayout textCol = new LinearLayout(SettingsActivity.this);
+                    textCol.setOrientation(LinearLayout.VERTICAL);
+                    textCol.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
+                    titleTv = new TextView(SettingsActivity.this);
+                    titleTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+                    titleTv.setTypeface(null, Typeface.BOLD);
+                    textCol.addView(titleTv);
+
+                    pkgTv = new TextView(SettingsActivity.this);
+                    pkgTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+                    pkgTv.setAlpha(0.7f);
+                    textCol.addView(pkgTv);
+
+                    row.addView(textCol);
+                } else {
+                    row = (LinearLayout) convertView;
+                    iconView = (ImageView) row.getChildAt(0);
+                    LinearLayout textCol = (LinearLayout) row.getChildAt(1);
+                    titleTv = (TextView) textCol.getChildAt(0);
+                    pkgTv = (TextView) textCol.getChildAt(1);
+                }
+
+                AppEntry entry = getItem(position);
+                if (entry != null) {
+                    iconView.setImageDrawable(entry.icon);
+                    titleTv.setText(entry.label);
+                    pkgTv.setText(entry.packageName);
+                }
+                return row;
+            }
+        };
+        listView.setAdapter(adapter);
+
+        searchInput.addTextChangedListener(new TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+
+            @Override
+            public void onTextChanged(CharSequence s, int start, int before, int count) {
+                String q = s.toString().toLowerCase(Locale.ROOT).trim();
+                filteredApps.clear();
+                for (AppEntry item : allApps) {
+                    if (item.label.toLowerCase(Locale.ROOT).contains(q)
+                            || item.packageName.toLowerCase(Locale.ROOT).contains(q)) {
+                        filteredApps.add(item);
+                    }
+                }
+                adapter.notifyDataSetChanged();
+            }
+
+            @Override
+            public void afterTextChanged(Editable s) {}
+        });
+
+        AlertDialog dialog = new AlertDialog.Builder(this)
                 .setTitle(R.string.dialog_select_app_title)
-                .setItems(items, (dialog, which) -> {
-                    String selectedPkg = launchableApps.get(which).packageName;
-                    prefs.edit().putString(KEY_TARGET_PKG, selectedPkg).apply();
-                    updateAppLabel(currentAppView, selectedPkg);
-                    Toast.makeText(this, R.string.toast_saved, Toast.LENGTH_SHORT).show();
+                .setView(container)
+                .setNeutralButton(isRu ? "Ввести вручную" : "Enter manually", (d, w) -> showManualPackageDialog(currentAppView, isRu))
+                .setNegativeButton(android.R.string.cancel, null)
+                .create();
+
+        listView.setOnItemClickListener((parent, view, position, id) -> {
+            AppEntry selected = filteredApps.get(position);
+            prefs.edit().putString(KEY_TARGET_PKG, selected.packageName).apply();
+            updateAppLabel(currentAppView, selected.packageName);
+            Toast.makeText(this, R.string.toast_saved, Toast.LENGTH_SHORT).show();
+            dialog.dismiss();
+        });
+
+        dialog.show();
+    }
+
+    private void showManualPackageDialog(TextView currentAppView, boolean isRu) {
+        final EditText input = new EditText(this);
+        input.setHint("com.example.wallet");
+        input.setSingleLine(true);
+        input.setText(prefs.getString(KEY_TARGET_PKG, DEFAULT_WALLET_PKG));
+
+        LinearLayout wrap = new LinearLayout(this);
+        wrap.setPadding(dp(20), dp(12), dp(20), dp(4));
+        wrap.addView(input, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+
+        new AlertDialog.Builder(this)
+                .setTitle(isRu ? "Имя пакета приложения" : "App package name")
+                .setView(wrap)
+                .setPositiveButton(android.R.string.ok, (d, w) -> {
+                    String pkg = input.getText().toString().trim();
+                    if (!pkg.isEmpty()) {
+                        prefs.edit().putString(KEY_TARGET_PKG, pkg).apply();
+                        updateAppLabel(currentAppView, pkg);
+                        Toast.makeText(this, R.string.toast_saved, Toast.LENGTH_SHORT).show();
+                    }
                 })
+                .setNegativeButton(android.R.string.cancel, null)
                 .show();
     }
 
