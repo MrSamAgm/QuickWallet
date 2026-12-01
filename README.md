@@ -5,7 +5,7 @@
 
 LSPosed module with a built-in native Settings UI to launch **Google Wallet** (`PresentationModeActivity`), **any banking/NFC payment app**, or system **App Shortcuts** by double-pressing the power button on **Xiaomi HyperOS (Global / CN)** — similar to Apple Pay on iOS or Google Pixel.
 
-> **Fork Notice:** This is an independent fork of [Gnayoah/QuickWallet](https://github.com) (originally designed for Chinese Mi Wallet). Rewritten under a new package name (`io.github.mrsamagm.quickwallet`) so it does not conflict with the original module, adapted for Global & CN HyperOS, and massively upgraded in **v1.1** by uniting previous separate editions into a **single universal APK** with a native Settings GUI, auto-NFC control, pocket protection, smart payment Activity & App Shortcuts discovery.
+> **Fork Notice:** This is an independent fork of [Gnayoah/QuickWallet]([https://github.com](https://github.com/Gnayoah/QuickWallet)) (originally designed for Chinese Mi Wallet). Rewritten under a new package name (`io.github.mrsamagm.quickwallet`) so it does not conflict with the original module, adapted for Global & CN HyperOS, and massively upgraded in **v1.1** by uniting previous separate editions into a **single universal APK** with a native Settings GUI, auto-NFC control, pocket protection, smart payment Activity & App Shortcuts discovery.
 
 ---
 
@@ -58,7 +58,7 @@ Quick Pay hooks power-button shortcut handlers inside `system_server` (`android`
 - **Xiaomi 17T (Global)** — HyperOS `OS3.0.309.0.WPTMIXM`
 
 ## Installation & Setup
-1. Download the unified APK (`QuickPay-v1.1.apk` / `app-release.apk`) from [**GitHub Releases**](https://github.com) or [**LSPosed Repo Releases**](https://github.com).
+1. Download the unified APK (`QuickPay-v1.1.apk` / `app-release.apk`) from [**GitHub Releases**](https://github.com/MrSamAgm/QuickWallet/releases/tag/v1.1) or [**LSPosed Repo Releases**](https:/github.com/Xposed-Modules-Repo/io.github.mrsamagm.quickwallet/releases/tag/2-1.1.
 2. Install the APK.
 3. Open **LSPosed Manager** -> **Modules** -> enable **Quick Pay** and make sure **System Framework (`android`)** is selected in the scope.
 4. **Reboot your device.**
