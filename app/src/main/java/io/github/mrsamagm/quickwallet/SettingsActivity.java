@@ -64,7 +64,7 @@ public class SettingsActivity extends Activity {
 
     public static final String KEY_AUTO_NFC = "auto_nfc_enabled";
     public static final String KEY_NFC_TIMEOUT = "auto_nfc_timeout_sec";
-    public static final String KEY_POCKET_MODE = "pocket_protection_enabled";
+    public static final String KEY_POCKET_MODE = "pocket_mode_enabled";
     public static final String KEY_IGNORE_CALL = "ignore_during_call";
     public static final String KEY_IGNORE_CAMERA = "ignore_in_camera";
     public static final String KEY_COOLDOWN_MS = "trigger_cooldown_ms";
