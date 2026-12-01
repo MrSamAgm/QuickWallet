@@ -186,7 +186,7 @@ public class SettingsActivity extends Activity {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         int pad = dp(18);
-        root.setPadding(pad, dp(64), pad, dp(28));
+        root.setPadding(pad, dp(64), pad, dp(70));
         scrollView.addView(root);
 
         TextView titleView = new TextView(this);
