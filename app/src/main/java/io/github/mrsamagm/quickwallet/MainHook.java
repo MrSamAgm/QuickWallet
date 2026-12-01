@@ -3,11 +3,12 @@ package io.github.mrsamagm.quickwallet;
 import android.app.ActivityManager;
 import android.app.KeyguardManager;
 import android.content.BroadcastReceiver;
-import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.pm.PackageManager;
+import android.content.pm.ShortcutInfo;
+import android.content.pm.ShortcutManager;
 import android.hardware.Sensor;
 import android.hardware.SensorEvent;
 import android.hardware.SensorEventListener;
@@ -51,7 +52,8 @@ public class MainHook implements IXposedHookLoadPackage {
 
     private static long lastLaunchTime = 0;
     private static BroadcastReceiver pendingUnlockReceiver = null;
-    private static Runnable pendingNfcDisableTask = null;
+    private static Runnable nfcDisableRunnable = null;
+    private static boolean nfcTurnedOnByModule = false;
 
     @Override
     public void handleLoadPackage(XC_LoadPackage.LoadPackageParam lpparam) {
@@ -78,6 +80,7 @@ public class MainHook implements IXposedHookLoadPackage {
                 }
             }
         };
+
         String[] names = {
                 "com.android.server.policy.MiuiSingleKeyRule",
                 "com.android.server.input.shortcut.singlekeyrule.PowerKeyRule"
@@ -154,12 +157,10 @@ public class MainHook implements IXposedHookLoadPackage {
 
             final Context context = (Context) XposedHelpers.getObjectField(owner, "mContext");
 
-            // 1. Исключение во время звонка
             if (prefs.getBoolean(SettingsActivity.KEY_IGNORE_CALL, true) && isInCall(context)) {
                 return false;
             }
 
-            // 2. Исключение при активной камере
             if (prefs.getBoolean(SettingsActivity.KEY_IGNORE_CAMERA, true) && isCameraForeground(context)) {
                 return false;
             }
@@ -167,7 +168,6 @@ public class MainHook implements IXposedHookLoadPackage {
             KeyguardManager km = (KeyguardManager) context.getSystemService(Context.KEYGUARD_SERVICE);
             boolean isLocked = (km != null && km.isKeyguardLocked());
             boolean allowLocked = prefs.getBoolean(SettingsActivity.KEY_ALLOW_LOCKED, true);
-
             if (isLocked && !allowLocked) {
                 return false;
             }
@@ -180,13 +180,12 @@ public class MainHook implements IXposedHookLoadPackage {
             PowerManager pm = (PowerManager) context.getSystemService(Context.POWER_SERVICE);
             boolean isScreenOff = (pm != null && !pm.isInteractive());
 
-            // 3. Защита от кармана при выключенном экране
             if (isScreenOff && prefs.getBoolean(SettingsActivity.KEY_POCKET_MODE, true)) {
-                checkProximityAndProceed(context, pm, isLocked);
+                checkPocketAndProceed(context, pm, isLocked);
                 return true;
             }
 
-            executeLaunchFlow(context, pm, isLocked);
+            proceedWithLaunch(context, pm, isLocked, isScreenOff);
             return true;
         } catch (Throwable t) {
             XposedBridge.log(TAG + ": launch failed " + t);
@@ -194,30 +193,29 @@ public class MainHook implements IXposedHookLoadPackage {
         }
     }
 
-    private static void checkProximityAndProceed(final Context context, final PowerManager pm, final boolean isLocked) {
+    private static void checkPocketAndProceed(final Context context, final PowerManager pm, final boolean isLocked) {
         try {
             final SensorManager sm = (SensorManager) context.getSystemService(Context.SENSOR_SERVICE);
             final Sensor prox = (sm != null) ? sm.getDefaultSensor(Sensor.TYPE_PROXIMITY) : null;
             if (sm == null || prox == null) {
-                executeLaunchFlow(context, pm, isLocked);
+                proceedWithLaunch(context, pm, isLocked, true);
                 return;
             }
 
-            final float maxRange = prox.getMaximumRange();
             final Handler handler = new Handler(Looper.getMainLooper());
-            final boolean[] handled = {false};
+            final boolean[] finished = {false};
+            final float maxRange = prox.getMaximumRange();
 
             final SensorEventListener listener = new SensorEventListener() {
                 @Override
                 public void onSensorChanged(SensorEvent event) {
-                    if (handled[0]) return;
-                    handled[0] = true;
-                    try { sm.unregisterListener(this); } catch (Throwable ignored) {}
-
-                    float dist = event.values[0];
-                    boolean isCovered = dist < Math.min(maxRange, 5.0f);
-                    if (!isCovered) {
-                        executeLaunchFlow(context, pm, isLocked);
+                    if (finished[0]) return;
+                    finished[0] = true;
+                    sm.unregisterListener(this);
+                    float val = event.values[0];
+                    boolean isNear = (val < 5.0f && val < maxRange);
+                    if (!isNear) {
+                        proceedWithLaunch(context, pm, isLocked, true);
                     }
                 }
 
@@ -227,27 +225,27 @@ public class MainHook implements IXposedHookLoadPackage {
 
             sm.registerListener(listener, prox, SensorManager.SENSOR_DELAY_FASTEST, handler);
             handler.postDelayed(() -> {
-                if (!handled[0]) {
-                    handled[0] = true;
-                    try { sm.unregisterListener(listener); } catch (Throwable ignored) {}
-                    executeLaunchFlow(context, pm, isLocked);
+                if (!finished[0]) {
+                    finished[0] = true;
+                    sm.unregisterListener(listener);
+                    proceedWithLaunch(context, pm, isLocked, true);
                 }
-            }, 120L);
+            }, 140L);
         } catch (Throwable t) {
-            executeLaunchFlow(context, pm, isLocked);
+            proceedWithLaunch(context, pm, isLocked, true);
         }
     }
 
-    private static void executeLaunchFlow(Context context, PowerManager pm, boolean isLocked) {
-        triggerHaptic(context);
+    private static void proceedWithLaunch(Context context, PowerManager pm, boolean isLocked, boolean isScreenOff) {
         handleAutoNfc(context);
+        triggerHaptic(context);
 
         if (!isLocked) {
             openTargetApp(context);
             return;
         }
 
-        if (pm != null && !pm.isInteractive()) {
+        if (pm != null && isScreenOff) {
             XposedHelpers.callMethod(pm, "wakeUp", SystemClock.uptimeMillis(), 1, "QuickPay");
         }
 
@@ -272,31 +270,33 @@ public class MainHook implements IXposedHookLoadPackage {
             if (!prefs.getBoolean(SettingsActivity.KEY_AUTO_NFC, false)) return;
 
             final NfcAdapter nfc = NfcAdapter.getDefaultAdapter(context);
-            if (nfc == null || nfc.isEnabled()) return;
+            if (nfc == null) return;
 
-            boolean enabledNow = (Boolean) XposedHelpers.callMethod(nfc, "enable");
-            if (!enabledNow) return;
+            if (!nfc.isEnabled()) {
+                XposedHelpers.callMethod(nfc, "enable");
+                nfcTurnedOnByModule = true;
+            }
 
             int timeoutSec = prefs.getInt(SettingsActivity.KEY_NFC_TIMEOUT, 120);
-            if (timeoutSec > 0) {
+            if (timeoutSec > 0 && nfcTurnedOnByModule) {
                 final Handler handler = new Handler(Looper.getMainLooper());
-                if (pendingNfcDisableTask != null) {
-                    handler.removeCallbacks(pendingNfcDisableTask);
+                if (nfcDisableRunnable != null) {
+                    handler.removeCallbacks(nfcDisableRunnable);
                 }
-                pendingNfcDisableTask = () -> {
+                nfcDisableRunnable = () -> {
                     try {
-                        if (nfc.isEnabled()) {
+                        if (nfcTurnedOnByModule && nfc.isEnabled()) {
                             XposedHelpers.callMethod(nfc, "disable");
                         }
                     } catch (Throwable ignored) {
                     } finally {
-                        pendingNfcDisableTask = null;
+                        nfcTurnedOnByModule = false;
                     }
                 };
-                handler.postDelayed(pendingNfcDisableTask, timeoutSec * 1000L);
+                handler.postDelayed(nfcDisableRunnable, timeoutSec * 1000L);
             }
         } catch (Throwable t) {
-            XposedBridge.log(TAG + ": handleAutoNfc failed " + t);
+            XposedBridge.log(TAG + ": auto NFC error " + t);
         }
     }
 
@@ -317,12 +317,9 @@ public class MainHook implements IXposedHookLoadPackage {
             ActivityManager am = (ActivityManager) context.getSystemService(Context.ACTIVITY_SERVICE);
             if (am == null) return false;
             List<ActivityManager.RunningTaskInfo> tasks = am.getRunningTasks(1);
-            if (tasks != null && !tasks.isEmpty()) {
-                ComponentName top = tasks.get(0).topActivity;
-                if (top != null) {
-                    String pkg = top.getPackageName().toLowerCase(Locale.ROOT);
-                    return pkg.contains("camera");
-                }
+            if (tasks != null && !tasks.isEmpty() && tasks.get(0).topActivity != null) {
+                String pkg = tasks.get(0).topActivity.getPackageName().toLowerCase(Locale.ROOT);
+                return pkg.contains("camera") || pkg.contains("cam");
             }
         } catch (Throwable ignored) {
         }
@@ -333,7 +330,6 @@ public class MainHook implements IXposedHookLoadPackage {
         try {
             prefs.reload();
             if (!prefs.getBoolean(SettingsActivity.KEY_VIBRATE, true)) return;
-
             Vibrator vibrator = null;
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 VibratorManager vm = (VibratorManager) context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE);
@@ -357,7 +353,6 @@ public class MainHook implements IXposedHookLoadPackage {
             try { context.unregisterReceiver(pendingUnlockReceiver); } catch (Throwable ignored) {}
             pendingUnlockReceiver = null;
         }
-
         final BroadcastReceiver receiver = new BroadcastReceiver() {
             @Override
             public void onReceive(Context ctx, Intent intent) {
@@ -369,16 +364,51 @@ public class MainHook implements IXposedHookLoadPackage {
                 }
             }
         };
-
         pendingUnlockReceiver = receiver;
         context.registerReceiver(receiver, new IntentFilter(Intent.ACTION_USER_PRESENT));
-
         handler.postDelayed(() -> {
             if (pendingUnlockReceiver == receiver) {
                 try { context.unregisterReceiver(receiver); } catch (Throwable ignored) {}
                 pendingUnlockReceiver = null;
             }
         }, 15000L);
+    }
+
+    private static Intent resolveShortcutIntent(Context context, String pkg, String shortcutId) {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N_MR1) {
+                ShortcutManager sm = (ShortcutManager) context.getSystemService(Context.SHORTCUT_SERVICE);
+                if (sm != null) {
+                    List<ShortcutInfo> dynamic = sm.getDynamicShortcuts();
+                    if (dynamic != null) {
+                        for (ShortcutInfo si : dynamic) {
+                            if (pkg.equals(si.getPackage()) && shortcutId.equals(si.getId()) && si.getIntent() != null) {
+                                return new Intent(si.getIntent());
+                            }
+                        }
+                    }
+                    List<ShortcutInfo> manifest = sm.getManifestShortcuts();
+                    if (manifest != null) {
+                        for (ShortcutInfo si : manifest) {
+                            if (pkg.equals(si.getPackage()) && shortcutId.equals(si.getId()) && si.getIntent() != null) {
+                                return new Intent(si.getIntent());
+                            }
+                        }
+                    }
+                    List<ShortcutInfo> pinned = sm.getPinnedShortcuts();
+                    if (pinned != null) {
+                        for (ShortcutInfo si : pinned) {
+                            if (pkg.equals(si.getPackage()) && shortcutId.equals(si.getId()) && si.getIntent() != null) {
+                                return new Intent(si.getIntent());
+                            }
+                        }
+                    }
+                }
+            }
+        } catch (Throwable t) {
+            XposedBridge.log(TAG + ": resolveShortcutIntent failed " + t);
+        }
+        return null;
     }
 
     private static void openTargetApp(Context context) {
@@ -389,30 +419,40 @@ public class MainHook implements IXposedHookLoadPackage {
                 savedTarget = WALLET_PKG + "/" + WALLET_ACTIVITY;
             }
 
-            String targetPkg = savedTarget;
-            String targetActivity = null;
-            int slashIdx = savedTarget.indexOf('/');
-            if (slashIdx > 0) {
-                targetPkg = savedTarget.substring(0, slashIdx).trim();
-                targetActivity = savedTarget.substring(slashIdx + 1).trim();
-                if (targetActivity.startsWith(".")) {
-                    targetActivity = targetPkg + targetActivity;
-                }
-            }
-
             PackageManager pm = context.getPackageManager();
             Intent intent = null;
             int flags = Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP;
+            String targetPkg = savedTarget;
 
-            if (WALLET_PKG.equals(targetPkg) && (targetActivity == null || WALLET_ACTIVITY.equals(targetActivity))) {
-                Intent quickDraw = new Intent(WALLET_ACTION).setClassName(WALLET_PKG, WALLET_ACTIVITY);
-                if (pm.resolveActivity(quickDraw, 0) != null) {
-                    intent = quickDraw;
+            if (savedTarget.startsWith("shortcut:")) {
+                String rest = savedTarget.substring("shortcut:".length());
+                int slash = rest.indexOf('/');
+                if (slash > 0) {
+                    targetPkg = rest.substring(0, slash).trim();
+                    String shortcutId = rest.substring(slash + 1).trim();
+                    intent = resolveShortcutIntent(context, targetPkg, shortcutId);
                 }
-            } else if (targetActivity != null && !targetActivity.isEmpty()) {
-                Intent customAct = new Intent().setClassName(targetPkg, targetActivity);
-                if (pm.resolveActivity(customAct, 0) != null) {
-                    intent = customAct;
+            } else {
+                String targetActivity = null;
+                int slashIdx = savedTarget.indexOf('/');
+                if (slashIdx > 0) {
+                    targetPkg = savedTarget.substring(0, slashIdx).trim();
+                    targetActivity = savedTarget.substring(slashIdx + 1).trim();
+                    if (targetActivity.startsWith(".")) {
+                        targetActivity = targetPkg + targetActivity;
+                    }
+                }
+
+                if (WALLET_PKG.equals(targetPkg) && (targetActivity == null || WALLET_ACTIVITY.equals(targetActivity))) {
+                    Intent quickDraw = new Intent(WALLET_ACTION).setClassName(WALLET_PKG, WALLET_ACTIVITY);
+                    if (pm.resolveActivity(quickDraw, 0) != null) {
+                        intent = quickDraw;
+                    }
+                } else if (targetActivity != null && !targetActivity.isEmpty()) {
+                    Intent customAct = new Intent().setClassName(targetPkg, targetActivity);
+                    if (pm.resolveActivity(customAct, 0) != null) {
+                        intent = customAct;
+                    }
                 }
             }
 
