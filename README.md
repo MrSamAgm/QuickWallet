@@ -58,7 +58,7 @@ Quick Pay hooks power-button shortcut handlers inside `system_server` (`android`
 - **Xiaomi 17T (Global)** — HyperOS `OS3.0.309.0.WPTMIXM`
 
 ## Installation & Setup
-1. Download the unified APK (`QuickPay-v1.1.apk` / `app-release.apk`) from [**GitHub Releases**](https://github.com/MrSamAgm/QuickWallet/releases/tag/v1.1) or [**LSPosed Repo Releases**](https:/github.com/Xposed-Modules-Repo/io.github.mrsamagm.quickwallet/releases/tag/2-1.1.
+1. Download the unified APK (`QuickPay-v1.1.apk` / `app-release.apk`) from [**GitHub Releases**](https://github.com/MrSamAgm/QuickWallet/releases/tag/v1.1) or [**LSPosed Repo Releases**](https:/github.com/Xposed-Modules-Repo/io.github.mrsamagm.quickwallet/releases/tag/2-1.1
 2. Install the APK.
 3. Open **LSPosed Manager** -> **Modules** -> enable **Quick Pay** and make sure **System Framework (`android`)** is selected in the scope.
 4. **Reboot your device.**
