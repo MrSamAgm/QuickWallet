@@ -107,7 +107,7 @@ LSPosed-модуль со встроенным графическим интер
 - **Xiaomi 17T (Global)** — HyperOS `OS3.0.309.0.WPTMIXM`
 
 ### Установка и настройка:
-1. Скачайте единый APK во вкладке [**GitHub Releases**][(https://github.com/MrSamAgm/QuickWallet/releases/tag/v1.1)) или [**LSPosed Repo Releases**](https://github.com).
+1. Скачайте единый APK во вкладке [**GitHub Releases**](https://github.com/MrSamAgm/QuickWallet/releases/tag/v1.1) или [**LSPosed Repo Releases**](https://github.com).
 2. Установите APK, откройте **LSPosed Manager** -> **Модули**, активируйте **Quick Pay** и убедитесь, что в области действия отмечена **Система Android (`android`)**.
 3. **Перезагрузите смартфон.**
 4. Нажмите на иконку **Настроек (шестерёнку)** напротив модуля **Quick Pay** в **LSPosed Manager**, выберите нужную Activity или ярлык оплаты и настройте параметры под себя. *(После смены цели оплаты или переключения активности модуля рекомендуется перезагрузить устройство, чтобы все изменения точно вступили в силу).*
