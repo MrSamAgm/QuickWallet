@@ -1,4 +1,5 @@
-<img width="1024" height="576" alt="Quick Pay Banner" src="https://github.com" />
+<img width="1024" height="576" alt="image_4b735e94" src="https://github.com/user-attachments/assets/4681694f-40fd-468a-bfb9-0486df1d892d" />
+
 
 # Quick Pay (Google Pay & Payment Apps Edition)
 
@@ -111,4 +112,3 @@ LSPosed-модуль со встроенным графическим интер
 3. **Перезагрузите смартфон.**
 4. Нажмите на иконку **Настроек (шестерёнку)** напротив модуля **Quick Pay** в **LSPosed Manager**, выберите нужную Activity или ярлык оплаты и настройте параметры под себя. *(После смены цели оплаты или переключения активности модуля рекомендуется перезагрузить устройство, чтобы все изменения точно вступили в силу).*
 
-<img width="1024" height="576" alt="Quick Pay Banner" src="https://github.com" />
