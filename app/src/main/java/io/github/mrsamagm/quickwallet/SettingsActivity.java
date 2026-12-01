@@ -18,6 +18,7 @@ import android.graphics.ColorFilter;
 import android.graphics.LinearGradient;
 import android.graphics.Paint;
 import android.graphics.PixelFormat;
+import android.graphics.Rect;
 import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
@@ -31,6 +32,7 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
+import android.view.WindowManager;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.EditText;
@@ -57,13 +59,15 @@ public class SettingsActivity extends Activity {
     public static final String KEY_ENABLED = "module_enabled";
     public static final String KEY_ALLOW_LOCKED = "allow_locked_screen";
     public static final String KEY_VIBRATE = "vibrate_enabled";
-    public static final String KEY_AUTO_NFC = "auto_nfc_enabled";
-    public static final String KEY_NFC_TIMEOUT = "nfc_off_timeout_sec";
-    public static final String KEY_POCKET_GUARD = "pocket_guard_enabled";
-    public static final String KEY_IGNORE_CALL_CAMERA = "ignore_call_camera";
-    public static final String KEY_DEBOUNCE_MS = "debounce_ms";
     public static final String KEY_TARGET_PKG = "target_package";
     public static final String KEY_APP_LANG = "app_language";
+
+    public static final String KEY_AUTO_NFC = "auto_nfc_enabled";
+    public static final String KEY_NFC_TIMEOUT = "auto_nfc_timeout_sec";
+    public static final String KEY_POCKET_MODE = "pocket_protection_enabled";
+    public static final String KEY_IGNORE_CALL = "ignore_during_call";
+    public static final String KEY_IGNORE_CAMERA = "ignore_in_camera";
+    public static final String KEY_COOLDOWN_MS = "trigger_cooldown_ms";
 
     public static final String DEFAULT_WALLET_PKG = "com.google.android.apps.walletnfcrel";
     public static final String DEFAULT_WALLET_TARGET = "com.google.android.apps.walletnfcrel/com.google.android.apps.wallet.pmode.PresentationModeActivity";
@@ -91,40 +95,30 @@ public class SettingsActivity extends Activity {
         PayWaveBackgroundDrawable(boolean isDark) {
             this.isDark = isDark;
             wavePaint.setStyle(Paint.Style.STROKE);
-            wavePaint.setStrokeWidth(3.0f);
+            wavePaint.setStrokeWidth(3.5f);
         }
 
         @Override
         public void draw(Canvas canvas) {
-            int w = getBounds().width();
-            int h = getBounds().height();
+            Rect b = getBounds();
+            float w = b.width();
+            float h = b.height();
             if (w <= 0 || h <= 0) return;
 
-            int topColor = isDark ? Color.parseColor("#0D131A") : Color.parseColor("#EEF5FD");
-            int bottomColor = isDark ? Color.parseColor("#162333") : Color.parseColor("#DCEBFA");
+            int topColor = isDark ? Color.parseColor("#0D131A") : Color.parseColor("#EEF4FB");
+            int bottomColor = isDark ? Color.parseColor("#162230") : Color.parseColor("#DCE9F8");
             bgPaint.setShader(new LinearGradient(0, 0, w, h, topColor, bottomColor, Shader.TileMode.CLAMP));
-            canvas.drawRect(0, 0, w, h, bgPaint);
+            canvas.drawRect(b, bgPaint);
 
-            float maxRadius = (float) Math.hypot(w, h) * 1.15f;
-            float step = Math.min(w, h) * 0.12f;
-            if (step < 40f) step = 40f;
+            int baseColor = isDark ? Color.parseColor("#4FC3F7") : Color.parseColor("#1976D2");
+            float maxDist = (float) Math.hypot(w, h);
+            float step = Math.min(w, h) * 0.14f;
 
-            float cx1 = w * 0.85f;
-            float cy1 = h * 0.82f;
-            for (float r = step; r <= maxRadius; r += step) {
-                float alphaRatio = Math.max(0.05f, 1.0f - (r / maxRadius));
-                int alpha = Math.round((isDark ? 36 : 46) * alphaRatio);
-                wavePaint.setColor(isDark ? Color.argb(alpha, 90, 175, 255) : Color.argb(alpha, 25, 118, 210));
-                canvas.drawCircle(cx1, cy1, r, wavePaint);
-            }
-
-            float cx2 = w * 0.15f;
-            float cy2 = h * 0.18f;
-            for (float r = step * 1.2f; r <= maxRadius * 0.85f; r += step * 1.35f) {
-                float alphaRatio = Math.max(0.04f, 1.0f - (r / (maxRadius * 0.85f)));
-                int alpha = Math.round((isDark ? 26 : 34) * alphaRatio);
-                wavePaint.setColor(isDark ? Color.argb(alpha, 64, 196, 255) : Color.argb(alpha, 2, 136, 209));
-                canvas.drawCircle(cx2, cy2, r, wavePaint);
+            for (float r = step; r < maxDist; r += step) {
+                int alpha = Math.max(10, (int) (36 * (1f - r / maxDist)));
+                wavePaint.setColor(Color.argb(alpha, Color.red(baseColor), Color.green(baseColor), Color.blue(baseColor)));
+                canvas.drawCircle(w * 0.85f, h * 0.18f, r, wavePaint);
+                canvas.drawCircle(w * 0.15f, h * 0.82f, r * 0.9f, wavePaint);
             }
         }
 
@@ -151,14 +145,14 @@ public class SettingsActivity extends Activity {
             isXposedActive = false;
         }
 
-        boolean isDark = (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
-                == Configuration.UI_MODE_NIGHT_YES;
-        setTheme(isDark ? android.R.style.Theme_DeviceDefault : android.R.style.Theme_DeviceDefault_Light);
-
         super.onCreate(savedInstanceState);
+
+        int nightModeFlags = getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
+        boolean isDark = (nightModeFlags == Configuration.UI_MODE_NIGHT_YES);
 
         Window window = getWindow();
         if (window != null) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
             window.setStatusBarColor(Color.TRANSPARENT);
             window.setNavigationBarColor(Color.TRANSPARENT);
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
@@ -173,33 +167,31 @@ public class SettingsActivity extends Activity {
             }
         }
 
-        int primaryText = isDark ? Color.parseColor("#F1F5F9") : Color.parseColor("#0F172A");
-        int secondaryText = isDark ? Color.parseColor("#94A3B8") : Color.parseColor("#475569");
-        int cardBgColor = isDark ? Color.parseColor("#CC1E2631") : Color.parseColor("#E6FFFFFF");
-        int cardStrokeColor = isDark ? Color.parseColor("#3364748B") : Color.parseColor("#221976D2");
-        int dividerColor = isDark ? Color.parseColor("#2694A3B8") : Color.parseColor("#1F64748B");
-
         String savedLang = prefs.getString(KEY_APP_LANG, "auto");
         boolean isRu = "ru".equals(savedLang)
                 || ("auto".equals(savedLang) && "ru".equalsIgnoreCase(Locale.getDefault().getLanguage()));
 
+        int primaryTextColor = isDark ? Color.parseColor("#F1F5F9") : Color.parseColor("#0F172A");
+        int secondaryTextColor = isDark ? Color.parseColor("#94A3B8") : Color.parseColor("#475569");
+        int cardBgColor = isDark ? Color.parseColor("#CC1E293B") : Color.parseColor("#E6FFFFFF");
+        int cardStrokeColor = isDark ? Color.parseColor("#334155") : Color.parseColor("#CBD5E1");
+        int dividerColor = isDark ? Color.parseColor("#2694A3B8") : Color.parseColor("#2264748B");
+
         ScrollView scrollView = new ScrollView(this);
         scrollView.setFillViewport(true);
-        scrollView.setFitsSystemWindows(true);
         scrollView.setBackground(new PayWaveBackgroundDrawable(isDark));
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setFitsSystemWindows(true);
         int pad = dp(18);
-        root.setPadding(pad, dp(84), pad, dp(28));
+        root.setPadding(pad, dp(64), pad, dp(28));
         scrollView.addView(root);
 
         TextView titleView = new TextView(this);
         titleView.setText(isRu ? "Настройки" : "Settings");
-        titleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 26);
+        titleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 28);
         titleView.setTypeface(null, Typeface.BOLD);
-        titleView.setTextColor(primaryText);
+        titleView.setTextColor(primaryTextColor);
         root.addView(titleView);
 
         if (!isXposedActive) {
@@ -208,8 +200,8 @@ public class SettingsActivity extends Activity {
                     ? "Модуль не активен! Включите его в LSPosed и перезагрузите устройство."
                     : "Module is not active! Enable it in LSPosed and reboot.");
             statusView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-            statusView.setTextColor(isDark ? Color.parseColor("#FCA5A5") : Color.parseColor("#C62828"));
-            statusView.setPadding(0, dp(8), 0, dp(12));
+            statusView.setTextColor(Color.parseColor("#EF4444"));
+            statusView.setPadding(0, dp(6), 0, dp(10));
             root.addView(statusView);
         } else {
             View spacer = new View(this);
@@ -217,17 +209,10 @@ public class SettingsActivity extends Activity {
             root.addView(spacer);
         }
 
-        LinearLayout card = new LinearLayout(this);
-        card.setOrientation(LinearLayout.VERTICAL);
-        card.setPadding(dp(16), dp(14), dp(16), dp(16));
-        GradientDrawable cardBg = new GradientDrawable();
-        cardBg.setColor(cardBgColor);
-        cardBg.setCornerRadius(dp(20));
-        cardBg.setStroke(dp(1), cardStrokeColor);
-        card.setBackground(cardBg);
-        root.addView(card);
+        LinearLayout mainCard = createCard(cardBgColor, cardStrokeColor);
+        root.addView(mainCard);
 
-        // 1. Язык
+        // Язык
         LinearLayout langRow = new LinearLayout(this);
         langRow.setOrientation(LinearLayout.HORIZONTAL);
         langRow.setGravity(Gravity.CENTER_VERTICAL);
@@ -237,7 +222,7 @@ public class SettingsActivity extends Activity {
         langLabel.setText("Language / Язык");
         langLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
         langLabel.setTypeface(null, Typeface.BOLD);
-        langLabel.setTextColor(primaryText);
+        langLabel.setTextColor(primaryTextColor);
         langLabel.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         langRow.addView(langLabel);
 
@@ -255,143 +240,151 @@ public class SettingsActivity extends Activity {
         langRow.addView(langPill);
 
         langRow.setOnClickListener(v -> showLanguageDialog(isRu));
-        card.addView(langRow);
+        mainCard.addView(langRow);
 
-        addDivider(card, dividerColor);
+        addDivider(mainCard, dividerColor);
 
-        // 2. Включение модуля (требует перезагрузки)
-        addSwitchRow(card, primaryText, secondaryText,
+        // 1. Включение модуля
+        addSwitchRow(mainCard,
                 isRu ? "Включить модуль" : "Enable module",
                 isRu ? "Перехватывать двойное нажатие кнопки питания" : "Intercept double-press of the power button",
                 prefs.getBoolean(KEY_ENABLED, true),
+                primaryTextColor, secondaryTextColor,
                 checked -> {
                     prefs.edit().putBoolean(KEY_ENABLED, checked).apply();
-                    showRebootRequiredDialog(isRu);
+                    showRebootNotice(isRu);
                 });
 
-        addDivider(card, dividerColor);
+        addDivider(mainCard, dividerColor);
 
-        // 3. Работа на заблокированном экране
-        addSwitchRow(card, primaryText, secondaryText,
+        // 2. Работа на заблокированном экране
+        addSwitchRow(mainCard,
                 isRu ? "Работать на заблокированном / выключенном экране" : "Work on locked / off screen",
                 isRu ? "Разбудить экран, запросить разблокировку и сразу открыть кошелёк" : "Wake screen, prompt unlock and launch wallet automatically",
                 prefs.getBoolean(KEY_ALLOW_LOCKED, true),
+                primaryTextColor, secondaryTextColor,
                 checked -> saveBool(KEY_ALLOW_LOCKED, checked, isRu));
 
-        addDivider(card, dividerColor);
+        addDivider(mainCard, dividerColor);
 
-        // 4. Авто-включение NFC
-        addSwitchRow(card, primaryText, secondaryText,
-                isRu ? "Автоматически включать NFC" : "Auto-enable NFC",
-                isRu ? "Включать NFC при двойном нажатии кнопки питания" : "Turn on NFC when double-pressing power button",
-                prefs.getBoolean(KEY_AUTO_NFC, false),
-                checked -> saveBool(KEY_AUTO_NFC, checked, isRu));
-
-        // Таймер авто-выключения NFC
-        LinearLayout nfcTimerRow = new LinearLayout(this);
-        nfcTimerRow.setOrientation(LinearLayout.HORIZONTAL);
-        nfcTimerRow.setGravity(Gravity.CENTER_VERTICAL);
-        nfcTimerRow.setPadding(0, dp(4), 0, dp(8));
-
-        TextView nfcTimerLabel = new TextView(this);
-        nfcTimerLabel.setText(isRu ? "Выключать NFC автоматически" : "Auto-disable NFC after");
-        nfcTimerLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
-        nfcTimerLabel.setTextColor(secondaryText);
-        nfcTimerLabel.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-        nfcTimerRow.addView(nfcTimerLabel);
-
-        TextView nfcTimerPill = new TextView(this);
-        int curTimeout = prefs.getInt(KEY_NFC_TIMEOUT, 120);
-        nfcTimerPill.setText(formatTimeoutLabel(curTimeout, isRu));
-        nfcTimerPill.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        nfcTimerPill.setTypeface(null, Typeface.BOLD);
-        nfcTimerPill.setTextColor(isDark ? Color.parseColor("#90CAF9") : Color.parseColor("#1565C0"));
-        nfcTimerPill.setPadding(dp(12), dp(6), dp(12), dp(6));
-        GradientDrawable subPillBg = new GradientDrawable();
-        subPillBg.setColor(isDark ? Color.parseColor("#26384D") : Color.parseColor("#E3F2FD"));
-        subPillBg.setCornerRadius(dp(14));
-        nfcTimerPill.setBackground(subPillBg);
-        nfcTimerRow.addView(nfcTimerPill);
-
-        nfcTimerRow.setOnClickListener(v -> showNfcTimeoutDialog(nfcTimerPill, isRu));
-        card.addView(nfcTimerRow);
-
-        addDivider(card, dividerColor);
-
-        // 5. Виброотклик
-        addSwitchRow(card, primaryText, secondaryText,
+        // 3. Виброотклик
+        addSwitchRow(mainCard,
                 isRu ? "Виброотклик" : "Haptic feedback",
                 isRu ? "Короткая вибрация при срабатывании и разблокировке" : "Short vibration on trigger and unlock",
                 prefs.getBoolean(KEY_VIBRATE, true),
+                primaryTextColor, secondaryTextColor,
                 checked -> saveBool(KEY_VIBRATE, checked, isRu));
 
-        addDivider(card, dividerColor);
+        // Карточка NFC
+        LinearLayout nfcCard = createCard(cardBgColor, cardStrokeColor);
+        root.addView(nfcCard);
 
-        // 6. Защита в кармане
-        addSwitchRow(card, primaryText, secondaryText,
+        addSwitchRow(nfcCard,
+                isRu ? "Автоматически включать NFC" : "Auto-enable NFC",
+                isRu ? "Включать NFC при двойном нажатии, если он выключен" : "Turn on NFC on double-press if currently disabled",
+                prefs.getBoolean(KEY_AUTO_NFC, false),
+                primaryTextColor, secondaryTextColor,
+                checked -> saveBool(KEY_AUTO_NFC, checked, isRu));
+
+        addDivider(nfcCard, dividerColor);
+
+        LinearLayout timeoutRow = new LinearLayout(this);
+        timeoutRow.setOrientation(LinearLayout.HORIZONTAL);
+        timeoutRow.setGravity(Gravity.CENTER_VERTICAL);
+        timeoutRow.setPadding(0, dp(6), 0, dp(4));
+
+        TextView timeoutLabel = new TextView(this);
+        timeoutLabel.setText(isRu ? "Автовыключение NFC" : "Auto-disable NFC");
+        timeoutLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        timeoutLabel.setTypeface(null, Typeface.BOLD);
+        timeoutLabel.setTextColor(primaryTextColor);
+        timeoutLabel.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        timeoutRow.addView(timeoutLabel);
+
+        TextView timeoutValView = new TextView(this);
+        int curTimeout = prefs.getInt(KEY_NFC_TIMEOUT, 120);
+        timeoutValView.setText(formatTimeout(curTimeout, isRu));
+        timeoutValView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        timeoutValView.setTextColor(Color.parseColor("#1976D2"));
+        timeoutValView.setTypeface(null, Typeface.BOLD);
+        timeoutRow.addView(timeoutValView);
+
+        timeoutRow.setOnClickListener(v -> showNfcTimeoutDialog(timeoutValView, isRu));
+        nfcCard.addView(timeoutRow);
+
+        // Карточка умной фильтрации
+        LinearLayout filterCard = createCard(cardBgColor, cardStrokeColor);
+        root.addView(filterCard);
+
+        addSwitchRow(filterCard,
                 isRu ? "Блокировка в кармане" : "Pocket protection",
                 isRu ? "Проверять датчик приближения при выключенном экране" : "Check proximity sensor when screen is off",
-                prefs.getBoolean(KEY_POCKET_GUARD, true),
-                checked -> saveBool(KEY_POCKET_GUARD, checked, isRu));
+                prefs.getBoolean(KEY_POCKET_MODE, true),
+                primaryTextColor, secondaryTextColor,
+                checked -> saveBool(KEY_POCKET_MODE, checked, isRu));
 
-        addDivider(card, dividerColor);
+        addDivider(filterCard, dividerColor);
 
-        // 7. Исключения (камера и звонок)
-        addSwitchRow(card, primaryText, secondaryText,
-                isRu ? "Не перехватывать в камере и при звонке" : "Ignore during camera & phone call",
-                isRu ? "Пропускать двойное нажатие во время разговора или съёмки" : "Skip trigger while in a call or camera app",
-                prefs.getBoolean(KEY_IGNORE_CALL_CAMERA, true),
-                checked -> saveBool(KEY_IGNORE_CALL_CAMERA, checked, isRu));
+        addSwitchRow(filterCard,
+                isRu ? "Не срабатывать во время звонка" : "Ignore during phone call",
+                isRu ? "Отключать перехват во время голосового вызова" : "Disable shortcut during active voice call",
+                prefs.getBoolean(KEY_IGNORE_CALL, true),
+                primaryTextColor, secondaryTextColor,
+                checked -> saveBool(KEY_IGNORE_CALL, checked, isRu));
 
-        addDivider(card, dividerColor);
+        addDivider(filterCard, dividerColor);
 
-        // 8. Задержка / антидребезг
-        LinearLayout debounceRow = new LinearLayout(this);
-        debounceRow.setOrientation(LinearLayout.HORIZONTAL);
-        debounceRow.setGravity(Gravity.CENTER_VERTICAL);
-        debounceRow.setPadding(0, dp(6), 0, dp(8));
+        addSwitchRow(filterCard,
+                isRu ? "Не срабатывать в камере" : "Ignore when camera is open",
+                isRu ? "Пропускать двойное нажатие, если открыта камера" : "Skip shortcut while camera app is in foreground",
+                prefs.getBoolean(KEY_IGNORE_CAMERA, true),
+                primaryTextColor, secondaryTextColor,
+                checked -> saveBool(KEY_IGNORE_CAMERA, checked, isRu));
 
-        TextView debounceLabel = new TextView(this);
-        debounceLabel.setText(isRu ? "Интервал защиты от повторного нажатия" : "Trigger cooldown / debounce");
-        debounceLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
-        debounceLabel.setTypeface(null, Typeface.BOLD);
-        debounceLabel.setTextColor(primaryText);
-        debounceLabel.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-        debounceRow.addView(debounceLabel);
+        addDivider(filterCard, dividerColor);
 
-        TextView debouncePill = new TextView(this);
-        int curDebounce = prefs.getInt(KEY_DEBOUNCE_MS, 800);
-        debouncePill.setText(curDebounce + (isRu ? " мс" : " ms"));
-        debouncePill.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        debouncePill.setTypeface(null, Typeface.BOLD);
-        debouncePill.setTextColor(isDark ? Color.parseColor("#90CAF9") : Color.parseColor("#1565C0"));
-        debouncePill.setPadding(dp(12), dp(6), dp(12), dp(6));
-        GradientDrawable debPillBg = new GradientDrawable();
-        debPillBg.setColor(isDark ? Color.parseColor("#26384D") : Color.parseColor("#E3F2FD"));
-        debPillBg.setCornerRadius(dp(14));
-        debouncePill.setBackground(debPillBg);
-        debounceRow.addView(debouncePill);
+        LinearLayout cdRow = new LinearLayout(this);
+        cdRow.setOrientation(LinearLayout.HORIZONTAL);
+        cdRow.setGravity(Gravity.CENTER_VERTICAL);
+        cdRow.setPadding(0, dp(6), 0, dp(4));
 
-        debounceRow.setOnClickListener(v -> showDebounceDialog(debouncePill, isRu));
-        card.addView(debounceRow);
+        TextView cdLabel = new TextView(this);
+        cdLabel.setText(isRu ? "Задержка антидребезга" : "Trigger cooldown");
+        cdLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        cdLabel.setTypeface(null, Typeface.BOLD);
+        cdLabel.setTextColor(primaryTextColor);
+        cdLabel.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        cdRow.addView(cdLabel);
 
-        addDivider(card, dividerColor);
+        TextView cdValView = new TextView(this);
+        int curCd = prefs.getInt(KEY_COOLDOWN_MS, 800);
+        cdValView.setText(curCd + (isRu ? " мс" : " ms"));
+        cdValView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        cdValView.setTextColor(Color.parseColor("#1976D2"));
+        cdValView.setTypeface(null, Typeface.BOLD);
+        cdRow.addView(cdValView);
 
-        // 9. Выбор Activity оплаты
+        cdRow.setOnClickListener(v -> showCooldownDialog(cdValView, isRu));
+        filterCard.addView(cdRow);
+
+        // Карточка выбора Activity оплаты
+        LinearLayout payCard = createCard(cardBgColor, cardStrokeColor);
+        root.addView(payCard);
+
         TextView appTitle = new TextView(this);
         appTitle.setText(isRu ? "Activity оплаты / кошелёк" : "Payment activity / wallet");
         appTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
         appTitle.setTypeface(null, Typeface.BOLD);
-        appTitle.setTextColor(primaryText);
-        appTitle.setPadding(0, dp(8), 0, dp(4));
-        card.addView(appTitle);
+        appTitle.setTextColor(primaryTextColor);
+        appTitle.setPadding(0, dp(2), 0, dp(6));
+        payCard.addView(appTitle);
 
         TextView currentAppView = new TextView(this);
         currentAppView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        currentAppView.setTextColor(secondaryText);
+        currentAppView.setTextColor(secondaryTextColor);
         currentAppView.setPadding(0, 0, 0, dp(12));
         updateTargetLabel(currentAppView, prefs.getString(KEY_TARGET_PKG, DEFAULT_WALLET_TARGET));
-        card.addView(currentAppView);
+        payCard.addView(currentAppView);
 
         LinearLayout btnRow = new LinearLayout(this);
         btnRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -411,31 +404,50 @@ public class SettingsActivity extends Activity {
         resetBtn.setOnClickListener(v -> {
             prefs.edit().putString(KEY_TARGET_PKG, DEFAULT_WALLET_TARGET).apply();
             updateTargetLabel(currentAppView, DEFAULT_WALLET_TARGET);
-            showRebootRequiredDialog(isRu);
+            showRebootNotice(isRu);
         });
         btnRow.addView(resetBtn);
 
-        card.addView(btnRow);
+        payCard.addView(btnRow);
         setContentView(scrollView);
     }
 
-    private void showRebootRequiredDialog(boolean isRu) {
+    private LinearLayout createCard(int bgColor, int strokeColor) {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        int p = dp(16);
+        card.setPadding(p, p, p, p);
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT);
+        params.setMargins(0, 0, 0, dp(14));
+        card.setLayoutParams(params);
+
+        GradientDrawable gd = new GradientDrawable();
+        gd.setColor(bgColor);
+        gd.setCornerRadius(dp(18));
+        gd.setStroke(dp(1), strokeColor);
+        card.setBackground(gd);
+        return card;
+    }
+
+    private void showRebootNotice(boolean isRu) {
         new AlertDialog.Builder(this)
-                .setTitle(isRu ? "Требуется перезагрузка" : "Reboot required")
+                .setTitle(isRu ? "Требуется перезагрузка" : "Reboot recommended")
                 .setMessage(isRu
-                        ? "Чтобы изменения выбранной Activity оплаты или состояния модуля гарантированно вступили в силу в системе, перезагрузите устройство."
-                        : "Please reboot your device so that changes to the selected payment Activity or module state take full effect.")
+                        ? "Чтобы изменение активности модуля или выбранной Activity оплаты гарантированно вступило в силу в системном процессе, перезагрузите устройство."
+                        : "Please reboot your device so that changes to module state or target payment Activity take full effect in system_server.")
                 .setPositiveButton(android.R.string.ok, null)
                 .show();
     }
 
-    private String formatTimeoutLabel(int sec, boolean isRu) {
+    private String formatTimeout(int sec, boolean isRu) {
         if (sec <= 0) return isRu ? "Не выключать" : "Never";
         int min = sec / 60;
-        return isRu ? (min + " мин") : (min + " min");
+        return min + (isRu ? " мин" : " min");
     }
 
-    private void showNfcTimeoutDialog(TextView pill, boolean isRu) {
+    private void showNfcTimeoutDialog(TextView targetView, boolean isRu) {
         String[] labels = isRu
                 ? new String[]{"Не выключать", "Через 1 минуту", "Через 2 минуты", "Через 5 минут"}
                 : new String[]{"Never", "After 1 minute", "After 2 minutes", "After 5 minutes"};
@@ -445,21 +457,21 @@ public class SettingsActivity extends Activity {
                 .setTitle(isRu ? "Автовыключение NFC" : "Auto-disable NFC")
                 .setItems(labels, (d, which) -> {
                     prefs.edit().putInt(KEY_NFC_TIMEOUT, values[which]).apply();
-                    pill.setText(formatTimeoutLabel(values[which], isRu));
+                    targetView.setText(formatTimeout(values[which], isRu));
                     Toast.makeText(this, isRu ? "Настройки применены" : "Settings applied", Toast.LENGTH_SHORT).show();
                 })
                 .show();
     }
 
-    private void showDebounceDialog(TextView pill, boolean isRu) {
+    private void showCooldownDialog(TextView targetView, boolean isRu) {
         String[] labels = {"400 ms", "600 ms", "800 ms", "1000 ms"};
         int[] values = {400, 600, 800, 1000};
 
         new AlertDialog.Builder(this)
-                .setTitle(isRu ? "Интервал между срабатываниями" : "Trigger cooldown")
+                .setTitle(isRu ? "Интервал антидребезга" : "Trigger cooldown")
                 .setItems(labels, (d, which) -> {
-                    prefs.edit().putInt(KEY_DEBOUNCE_MS, values[which]).apply();
-                    pill.setText(values[which] + (isRu ? " мс" : " ms"));
+                    prefs.edit().putInt(KEY_COOLDOWN_MS, values[which]).apply();
+                    targetView.setText(values[which] + (isRu ? " мс" : " ms"));
                     Toast.makeText(this, isRu ? "Настройки применены" : "Settings applied", Toast.LENGTH_SHORT).show();
                 })
                 .show();
@@ -488,10 +500,10 @@ public class SettingsActivity extends Activity {
     }
 
     private void updateTargetLabel(TextView view, String target) {
+        String nl = System.getProperty("line.separator");
         if (target == null || target.isEmpty()) {
             target = DEFAULT_WALLET_TARGET;
         }
-        String nl = System.getProperty("line.separator");
         String pkg = target;
         String act = "";
         int slash = target.indexOf('/');
@@ -514,43 +526,16 @@ public class SettingsActivity extends Activity {
         }
     }
 
-    private boolean matchesPaymentKeyword(String text) {
-        String lower = text.toLowerCase(Locale.ROOT);
-        String[] keys = {
-                "pay", "wallet", "bank", "card", "nfc", "sbp", "money", "cash",
-                "fintech", "birbank", "leobank", "m10", "kaspi", "mirpay", "yoo",
-                "tinkoff", "sber", "alfa", "vtb", "ozon", "raiffeisen", "gazprom",
-                "банк", "кошелек", "кошелёк", "оплата", "карт", "деньги", "сбп"
-        };
-        for (String k : keys) {
-            if (lower.contains(k)) return true;
-        }
-        return false;
-    }
-
-    private boolean isPaymentActivityName(String className) {
-        String lower = className.toLowerCase(Locale.ROOT);
-        String[] actKeys = {
-                "pay", "nfc", "wallet", "qr", "scan", "card", "pos", "checkout", "quick", "pmode", "tap"
-        };
-        for (String k : actKeys) {
-            if (lower.contains(k)) return true;
-        }
-        return false;
-    }
-
     private List<PayActivityEntry> loadPaymentActivities(boolean isRu) {
         PackageManager pm = getPackageManager();
         List<PayActivityEntry> result = new ArrayList<>();
         Set<String> seenTargets = new HashSet<>();
 
-        // 1. Быстрая оплата Google Wallet
         addIfInstalled(pm, result, seenTargets,
                 isRu ? "Google Кошелёк (быстрая оплата NFC)" : "Google Wallet (Quick NFC Pay)",
                 DEFAULT_WALLET_PKG,
                 "com.google.android.apps.wallet.pmode.PresentationModeActivity");
 
-        // 2. Все приложения с NFC HCE сервисами (автоматически подхватывает новые NFC-кошельки)
         Intent hceIntent = new Intent("android.nfc.cardemulation.action.HOST_APDU_SERVICE");
         List<ResolveInfo> hceServices = pm.queryIntentServices(hceIntent, 0);
         Set<String> nfcPackages = new HashSet<>();
@@ -560,9 +545,7 @@ public class SettingsActivity extends Activity {
             }
         }
 
-        // 3. Известные платёжные пакеты + авто-поиск банков/кошельков среди установленных приложений
-        Set<String> candidatePkgs = new HashSet<>(nfcPackages);
-        candidatePkgs.addAll(Arrays.asList(
+        Set<String> knownPayPkgs = new HashSet<>(Arrays.asList(
                 "ru.nspk.mirpay",
                 "ru.sbp.mobile",
                 "ru.yoo.money",
@@ -580,80 +563,78 @@ public class SettingsActivity extends Activity {
                 "com.paypal.android.p2pmobile",
                 "com.revolut.revolut",
                 "az.kapitalbank.mbanking",
-                "az.unibank.leobank",
-                "az.pashabank.m10",
-                "az.abb.mobile",
-                "kz.kaspi.mobile"
+                "az.iba.mobile",
+                "az.unibank.mbanking",
+                "com.pashabank.mobile",
+                "az.leobank.app",
+                "az.m10.app"
         ));
 
-        Intent launcherQuery = new Intent(Intent.ACTION_MAIN, null);
-        launcherQuery.addCategory(Intent.CATEGORY_LAUNCHER);
-        List<ResolveInfo> launchables = pm.queryIntentActivities(launcherQuery, 0);
-        for (ResolveInfo ri : launchables) {
-            if (ri.activityInfo == null) continue;
-            String pkg = ri.activityInfo.packageName;
-            String label = ri.loadLabel(pm).toString();
-            if (!getPackageName().equals(pkg) && (matchesPaymentKeyword(pkg) || matchesPaymentKeyword(label))) {
-                candidatePkgs.add(pkg);
+        String[] keywords = {"pay", "wallet", "bank", "card", "nfc", "sbp", "money", "cash", "кошелек", "банк", "оплата"};
+        Set<String> candidatePkgs = new HashSet<>(nfcPackages);
+        candidatePkgs.addAll(knownPayPkgs);
+
+        List<ApplicationInfo> installedApps = pm.getInstalledApplications(0);
+        for (ApplicationInfo ai : installedApps) {
+            if ((ai.flags & ApplicationInfo.FLAG_SYSTEM) != 0 && !nfcPackages.contains(ai.packageName)) {
+                continue;
+            }
+            String pkgLow = ai.packageName.toLowerCase(Locale.ROOT);
+            String labelLow = pm.getApplicationLabel(ai).toString().toLowerCase(Locale.ROOT);
+            for (String kw : keywords) {
+                if (pkgLow.contains(kw) || labelLow.contains(kw)) {
+                    candidatePkgs.add(ai.packageName);
+                    break;
+                }
             }
         }
 
-        List<PayActivityEntry> dynamicEntries = new ArrayList<>();
-
+        List<PayActivityEntry> dynamicList = new ArrayList<>();
         for (String pkg : candidatePkgs) {
+            if (getPackageName().equals(pkg)) continue;
             try {
                 ApplicationInfo ai = pm.getApplicationInfo(pkg, 0);
                 String appName = pm.getApplicationLabel(ai).toString();
                 Drawable icon = pm.getApplicationIcon(ai);
-                String badge = nfcPackages.contains(pkg) ? " [NFC]" : "";
+                String tag = nfcPackages.contains(pkg) ? " [NFC]" : "";
 
-                // Добавляем главную Activity запуска приложения
                 Intent launchIntent = pm.getLaunchIntentForPackage(pkg);
                 if (launchIntent != null && launchIntent.getComponent() != null) {
-                    String mainAct = launchIntent.getComponent().getClassName();
-                    String mainTarget = pkg + "/" + mainAct;
-                    if (!seenTargets.contains(mainTarget)) {
-                        seenTargets.add(mainTarget);
-                        dynamicEntries.add(new PayActivityEntry(appName + badge, mainTarget, icon));
+                    String actName = launchIntent.getComponent().getClassName();
+                    String target = pkg + "/" + actName;
+                    if (!seenTargets.contains(target)) {
+                        seenTargets.add(target);
+                        dynamicList.add(new PayActivityEntry(appName + tag, target, icon));
                     }
                 }
 
-                // Сканируем внутренние экспортируемые Activity оплаты (Pay / NFC / QR)
                 try {
                     PackageInfo pi = pm.getPackageInfo(pkg, PackageManager.GET_ACTIVITIES);
                     if (pi.activities != null) {
-                        int addedExtra = 0;
                         for (ActivityInfo actInfo : pi.activities) {
                             if (!actInfo.exported) continue;
-                            if (isPaymentActivityName(actInfo.name)) {
-                                String extraTarget = pkg + "/" + actInfo.name;
-                                if (!seenTargets.contains(extraTarget)) {
-                                    seenTargets.add(extraTarget);
+                            String actLow = actInfo.name.toLowerCase(Locale.ROOT);
+                            if (actLow.contains("pay") || actLow.contains("nfc") || actLow.contains("qr") || actLow.contains("wallet")) {
+                                String target = pkg + "/" + actInfo.name;
+                                if (!seenTargets.contains(target)) {
+                                    seenTargets.add(target);
                                     String shortName = actInfo.name.substring(actInfo.name.lastIndexOf('.') + 1);
-                                    dynamicEntries.add(new PayActivityEntry(
-                                            appName + " → " + shortName + badge,
-                                            extraTarget,
-                                            icon));
-                                    addedExtra++;
-                                    if (addedExtra >= 3) break;
+                                    dynamicList.add(new PayActivityEntry(appName + " • " + shortName, target, icon));
                                 }
                             }
                         }
                     }
-                } catch (Throwable ignored) {
-                }
-            } catch (PackageManager.NameNotFoundException ignored) {
-            }
+                } catch (Throwable ignored) {}
+            } catch (PackageManager.NameNotFoundException ignored) {}
         }
 
-        Collections.sort(dynamicEntries, new Comparator<PayActivityEntry>() {
+        Collections.sort(dynamicList, new Comparator<PayActivityEntry>() {
             @Override
             public int compare(PayActivityEntry a, PayActivityEntry b) {
                 return a.title.compareToIgnoreCase(b.title);
             }
         });
-
-        result.addAll(dynamicEntries);
+        result.addAll(dynamicList);
         return result;
     }
 
@@ -667,21 +648,20 @@ public class SettingsActivity extends Activity {
                 seen.add(target);
                 list.add(new PayActivityEntry(title, target, icon));
             }
-        } catch (PackageManager.NameNotFoundException ignored) {
-        }
+        } catch (PackageManager.NameNotFoundException ignored) {}
     }
 
     private void showPaymentActivityPicker(TextView currentAppView, boolean isRu) {
+        String nl = System.getProperty("line.separator");
         List<PayActivityEntry> allItems = loadPaymentActivities(isRu);
         List<PayActivityEntry> filteredItems = new ArrayList<>(allItems);
-        String nl = System.getProperty("line.separator");
 
         LinearLayout container = new LinearLayout(this);
         container.setOrientation(LinearLayout.VERTICAL);
         container.setPadding(dp(16), dp(12), dp(16), dp(4));
 
         EditText searchInput = new EditText(this);
-        searchInput.setHint(isRu ? "Поиск банка, кошелька или Activity..." : "Search bank, wallet or Activity...");
+        searchInput.setHint(isRu ? "Поиск банка или Activity..." : "Search bank or Activity...");
         searchInput.setSingleLine(true);
         container.addView(searchInput);
 
@@ -748,7 +728,7 @@ public class SettingsActivity extends Activity {
                 if (entry != null) {
                     iconView.setImageDrawable(entry.icon);
                     titleTv.setText(entry.title);
-                    targetTv.setText(entry.target.replace("/", "/" + nl));
+                    targetTv.setText(entry.target.replace("/", nl));
                 }
                 return row;
             }
@@ -788,7 +768,7 @@ public class SettingsActivity extends Activity {
             prefs.edit().putString(KEY_TARGET_PKG, selected.target).apply();
             updateTargetLabel(currentAppView, selected.target);
             dialog.dismiss();
-            showRebootRequiredDialog(isRu);
+            showRebootNotice(isRu);
         });
 
         dialog.show();
@@ -813,7 +793,7 @@ public class SettingsActivity extends Activity {
                     if (!val.isEmpty()) {
                         prefs.edit().putString(KEY_TARGET_PKG, val).apply();
                         updateTargetLabel(currentAppView, val);
-                        showRebootRequiredDialog(isRu);
+                        showRebootNotice(isRu);
                     }
                 })
                 .setNegativeButton(android.R.string.cancel, null)
@@ -824,12 +804,12 @@ public class SettingsActivity extends Activity {
         void onToggle(boolean checked);
     }
 
-    private void addSwitchRow(LinearLayout parent, int titleColor, int descColor,
-                              String title, String desc, boolean initial, OnToggleListener listener) {
+    private void addSwitchRow(LinearLayout parent, String title, String desc, boolean initial,
+                              int titleColor, int descColor, OnToggleListener listener) {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(0, dp(8), 0, dp(8));
+        row.setPadding(0, dp(6), 0, dp(6));
 
         LinearLayout textCol = new LinearLayout(this);
         textCol.setOrientation(LinearLayout.VERTICAL);
@@ -839,14 +819,14 @@ public class SettingsActivity extends Activity {
 
         TextView tvTitle = new TextView(this);
         tvTitle.setText(title);
-        tvTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        tvTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
         tvTitle.setTypeface(null, Typeface.BOLD);
         tvTitle.setTextColor(titleColor);
         textCol.addView(tvTitle);
 
         TextView tvDesc = new TextView(this);
         tvDesc.setText(desc);
-        tvDesc.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        tvDesc.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         tvDesc.setTextColor(descColor);
         tvDesc.setPadding(0, dp(2), 0, 0);
         textCol.addView(tvDesc);
