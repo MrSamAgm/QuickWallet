@@ -5,7 +5,7 @@
 
 LSPosed module with a built-in native Settings UI to launch **Google Wallet** (`PresentationModeActivity`), **any banking/NFC payment app**, or system **App Shortcuts** by double-pressing the power button on **Xiaomi HyperOS (Global / CN)** — similar to Apple Pay on iOS or Google Pixel.
 
-> **Fork Notice:** This is an independent fork of [Gnayoah/QuickWallet]([https://github.com](https://github.com/Gnayoah/QuickWallet) (originally designed for Chinese Mi Wallet). Rewritten under a new package name (`io.github.mrsamagm.quickwallet`) so it does not conflict with the original module, adapted for Global & CN HyperOS, and massively upgraded in **v1.1** by uniting previous separate editions into a **single universal APK** with a native Settings GUI, auto-NFC control, pocket protection, smart payment Activity & App Shortcuts discovery.
+> **Fork Notice:** This is an independent fork of [Gnayoah/QuickWallet](https://github.com/Gnayoah/QuickWallet) (originally designed for Chinese Mi Wallet). Rewritten under a new package name (`io.github.mrsamagm.quickwallet`) so it does not conflict with the original module, adapted for Global & CN HyperOS, and massively upgraded in **v1.1** by uniting previous separate editions into a **single universal APK** with a native Settings GUI, auto-NFC control, pocket protection, smart payment Activity & App Shortcuts discovery.
 
 ---
 
