@@ -68,6 +68,8 @@ public class SettingsActivity extends Activity {
     public static final String KEY_IGNORE_CALL = "ignore_during_call";
     public static final String KEY_IGNORE_CAMERA = "ignore_in_camera";
     public static final String KEY_COOLDOWN_MS = "trigger_cooldown_ms";
+    public static final String KEY_DEBOUNCE_MS = "trigger_cooldown_ms";
+
 
     public static final String DEFAULT_WALLET_PKG = "com.google.android.apps.walletnfcrel";
     public static final String DEFAULT_WALLET_TARGET = "com.google.android.apps.walletnfcrel/com.google.android.apps.wallet.pmode.PresentationModeActivity";
