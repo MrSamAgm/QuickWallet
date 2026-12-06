@@ -3,6 +3,7 @@ package io.github.mrsamagm.quickwallet;
 import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -27,6 +28,8 @@ import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.Process;
 import android.util.TypedValue;
 import android.view.Gravity;
@@ -53,23 +56,23 @@ import java.util.Set;
 
 public class SettingsActivity extends Activity {
 
-    public static final String PREFS_NAME = "quickwallet_prefs";
-    public static final String KEY_ENABLED = "module_enabled";
-    public static final String KEY_ALLOW_LOCKED = "allow_locked_screen";
-    public static final String KEY_VIBRATE = "vibrate_enabled";
-    public static final String KEY_TARGET_PKG = "target_package";
-    public static final String KEY_APP_LANG = "app_language";
+    public static final String PREFS_NAME = PrefsContract.PREFS_NAME;
+    public static final String KEY_ENABLED = PrefsContract.KEY_ENABLED;
+    public static final String KEY_ALLOW_LOCKED = PrefsContract.KEY_ALLOW_LOCKED;
+    public static final String KEY_VIBRATE = PrefsContract.KEY_VIBRATE;
+    public static final String KEY_TARGET_PKG = PrefsContract.KEY_TARGET_PKG;
+    public static final String KEY_APP_LANG = PrefsContract.KEY_APP_LANG;
 
-    public static final String KEY_AUTO_NFC = "auto_nfc_enabled";
-    public static final String KEY_NFC_TIMEOUT = "auto_nfc_timeout_sec";
-    public static final String KEY_POCKET_MODE = "pocket_mode_enabled";
-    public static final String KEY_IGNORE_CALL = "ignore_during_call";
-    public static final String KEY_IGNORE_CAMERA = "ignore_in_camera";
-    public static final String KEY_COOLDOWN_MS = "trigger_cooldown_ms";
-    public static final String KEY_DEBOUNCE_MS = "trigger_cooldown_ms";
+    public static final String KEY_AUTO_NFC = PrefsContract.KEY_AUTO_NFC;
+    public static final String KEY_NFC_TIMEOUT = PrefsContract.KEY_NFC_TIMEOUT;
+    public static final String KEY_POCKET_MODE = PrefsContract.KEY_POCKET_MODE;
+    public static final String KEY_IGNORE_CALL = PrefsContract.KEY_IGNORE_CALL;
+    public static final String KEY_IGNORE_CAMERA = PrefsContract.KEY_IGNORE_CAMERA;
+    public static final String KEY_COOLDOWN_MS = PrefsContract.KEY_COOLDOWN_MS;
+    public static final String KEY_DEBOUNCE_MS = PrefsContract.KEY_COOLDOWN_MS;
 
-    public static final String DEFAULT_WALLET_PKG = "com.google.android.apps.walletnfcrel";
-    public static final String DEFAULT_WALLET_TARGET = "com.google.android.apps.walletnfcrel/com.google.android.apps.wallet.pmode.PresentationModeActivity";
+    public static final String DEFAULT_WALLET_PKG = PrefsContract.DEFAULT_WALLET_PKG;
+    public static final String DEFAULT_WALLET_TARGET = PrefsContract.DEFAULT_WALLET_TARGET;
 
     private SharedPreferences prefs;
     private boolean isXposedActive = false;
@@ -195,19 +198,37 @@ public class SettingsActivity extends Activity {
         titleView.setTextColor(textPrimary);
         root.addView(titleView);
 
+        // Живая карточка статуса хуков из system_server
+        LinearLayout cardStatus = createCard(cardBgColor, cardStrokeColor);
+        LinearLayout.LayoutParams statusLp = (LinearLayout.LayoutParams) cardStatus.getLayoutParams();
+        statusLp.topMargin = dp(12);
+        cardStatus.setLayoutParams(statusLp);
+        root.addView(cardStatus);
+
+        TextView statusTitleView = new TextView(this);
+        statusTitleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        statusTitleView.setTypeface(null, Typeface.BOLD);
+        cardStatus.addView(statusTitleView);
+
+        TextView statusDetailsView = new TextView(this);
+        statusDetailsView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        statusDetailsView.setTextColor(textSecondary);
+        statusDetailsView.setPadding(0, dp(4), 0, 0);
+        cardStatus.addView(statusDetailsView);
+
         if (!isXposedActive) {
-            TextView statusView = new TextView(this);
-            statusView.setText(isRu
-                    ? "Модуль не активен! Включите его в LSPosed и перезагрузите устройство."
-                    : "Module is not active! Enable it in LSPosed and reboot.");
-            statusView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-            statusView.setTextColor(Color.parseColor("#EF4444"));
-            statusView.setPadding(0, dp(8), 0, dp(12));
-            root.addView(statusView);
+            statusTitleView.setText(isRu ? "● Модуль не активен в LSPosed" : "● Module inactive in LSPosed");
+            statusTitleView.setTextColor(Color.parseColor("#EF4444"));
+            statusDetailsView.setText(isRu
+                    ? "Включите Quick Pay в LSPosed (область: System Framework) и перезагрузите устройство."
+                    : "Enable Quick Pay in LSPosed (scope: System Framework) and reboot your device.");
         } else {
-            View spacer = new View(this);
-            spacer.setLayoutParams(new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(14)));
-            root.addView(spacer);
+            statusTitleView.setText(isRu ? "● Проверка хуков system_server..." : "● Checking system_server hooks...");
+            statusTitleView.setTextColor(Color.parseColor("#F59E0B"));
+            statusDetailsView.setText(isRu
+                    ? "Отправка пинга в системный процесс..."
+                    : "Pinging system framework process...");
+            pingSystemHooks(statusTitleView, statusDetailsView, isRu);
         }
 
         // Карточка 1: Язык и основные переключатели
@@ -257,6 +278,14 @@ public class SettingsActivity extends Activity {
         addDivider(cardMain, dividerColor);
 
         addSwitchRow(cardMain, textPrimary, textSecondary,
+                isRu ? "Подавлять системную Камеру HyperOS" : "Suppress HyperOS system Camera",
+                isRu ? "Блокировать параллельный запуск камеры по 2x нажатию питания" : "Prevent system camera from opening alongside wallet on double-press",
+                prefs.getBoolean(PrefsContract.KEY_SUPPRESS_CAMERA, true),
+                checked -> saveBool(PrefsContract.KEY_SUPPRESS_CAMERA, checked, isRu));
+
+        addDivider(cardMain, dividerColor);
+
+        addSwitchRow(cardMain, textPrimary, textSecondary,
                 isRu ? "Работать на заблокированном / выключенном экране" : "Work on locked / off screen",
                 isRu ? "Разбудить экран, запросить разблокировку и сразу открыть кошелёк" : "Wake screen, prompt unlock and launch wallet automatically",
                 prefs.getBoolean(KEY_ALLOW_LOCKED, true),
@@ -270,7 +299,7 @@ public class SettingsActivity extends Activity {
                 prefs.getBoolean(KEY_VIBRATE, true),
                 checked -> saveBool(KEY_VIBRATE, checked, isRu));
 
-        // Карточка 2: NFC и защита от ложных срабатываний
+        // Карточка 2: NFC, авто-яркость QR-кодов и защита
         LinearLayout cardSmart = createCard(cardBgColor, cardStrokeColor);
         root.addView(cardSmart);
 
@@ -304,6 +333,47 @@ public class SettingsActivity extends Activity {
 
         nfcTimeoutRow.setOnClickListener(v -> showNfcTimeoutDialog(nfcTimeoutVal, isRu));
         cardSmart.addView(nfcTimeoutRow);
+
+        addDivider(cardSmart, dividerColor);
+
+        addSwitchRow(cardSmart, textPrimary, textSecondary,
+                isRu ? "Макс. яркость для QR-кодов" : "Max brightness for QR codes",
+                isRu ? "Временно ставить 100% яркость и таймаут 60 сек при запуске" : "Temporarily boost screen brightness to 100% & 60s timeout on launch",
+                prefs.getBoolean(PrefsContract.KEY_BOOST_BRIGHTNESS, false),
+                checked -> saveBool(PrefsContract.KEY_BOOST_BRIGHTNESS, checked, isRu));
+
+        addDivider(cardSmart, dividerColor);
+
+        addSwitchRow(cardSmart, textPrimary, textSecondary,
+                isRu ? "Авто-яркость только на разблокированном экране" : "Boost brightness only when unlocked",
+                isRu ? "Не слепить экран при разблокировке из кармана" : "Avoid blinding screen when waking from locked state",
+                prefs.getBoolean(PrefsContract.KEY_BRIGHTNESS_ONLY_UNLOCKED, true),
+                checked -> saveBool(PrefsContract.KEY_BRIGHTNESS_ONLY_UNLOCKED, checked, isRu));
+
+        addDivider(cardSmart, dividerColor);
+
+        LinearLayout brightDurRow = new LinearLayout(this);
+        brightDurRow.setOrientation(LinearLayout.HORIZONTAL);
+        brightDurRow.setGravity(Gravity.CENTER_VERTICAL);
+        brightDurRow.setPadding(0, dp(6), 0, dp(6));
+
+        TextView brightDurLabel = new TextView(this);
+        brightDurLabel.setText(isRu ? "Длительность авто-яркости" : "Brightness boost duration");
+        brightDurLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        brightDurLabel.setTypeface(null, Typeface.BOLD);
+        brightDurLabel.setTextColor(textPrimary);
+        brightDurLabel.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        brightDurRow.addView(brightDurLabel);
+
+        TextView brightDurVal = new TextView(this);
+        brightDurVal.setText(prefs.getInt(PrefsContract.KEY_BRIGHTNESS_DURATION_SEC, 20) + (isRu ? " сек" : " sec"));
+        brightDurVal.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        brightDurVal.setTypeface(null, Typeface.BOLD);
+        brightDurVal.setTextColor(Color.parseColor("#1976D2"));
+        brightDurRow.addView(brightDurVal);
+
+        brightDurRow.setOnClickListener(v -> showBrightnessDurationDialog(brightDurVal, isRu));
+        cardSmart.addView(brightDurRow);
 
         addDivider(cardSmart, dividerColor);
 
@@ -354,49 +424,202 @@ public class SettingsActivity extends Activity {
         debounceRow.setOnClickListener(v -> showDebounceDialog(debounceVal, isRu));
         cardSmart.addView(debounceRow);
 
-        // Карточка 3: Выбор Activity оплаты / ярлыков банков
-        LinearLayout cardTarget = createCard(cardBgColor, cardStrokeColor);
-        root.addView(cardTarget);
+        // Карточка 3: Цель для ЗАБЛОКИРОВАННОГО экрана
+        LinearLayout cardTargetLocked = createCard(cardBgColor, cardStrokeColor);
+        root.addView(cardTargetLocked);
 
-        TextView appTitle = new TextView(this);
-        appTitle.setText(isRu ? "Activity оплаты / ярлык банка" : "Payment Activity / bank shortcut");
-        appTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
-        appTitle.setTypeface(null, Typeface.BOLD);
-        appTitle.setTextColor(textPrimary);
-        appTitle.setPadding(0, dp(2), 0, dp(6));
-        cardTarget.addView(appTitle);
+        TextView lockedTitle = new TextView(this);
+        lockedTitle.setText(isRu ? "Цель: Заблокированный экран (NFC)" : "Target: Locked screen (NFC)");
+        lockedTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        lockedTitle.setTypeface(null, Typeface.BOLD);
+        lockedTitle.setTextColor(textPrimary);
+        lockedTitle.setPadding(0, dp(2), 0, dp(6));
+        cardTargetLocked.addView(lockedTitle);
 
-        TextView currentAppView = new TextView(this);
-        currentAppView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        currentAppView.setTextColor(textSecondary);
-        currentAppView.setPadding(0, 0, 0, dp(12));
-        updateTargetLabel(currentAppView, prefs.getString(KEY_TARGET_PKG, DEFAULT_WALLET_TARGET), isRu);
-        cardTarget.addView(currentAppView);
+        TextView currentLockedView = new TextView(this);
+        currentLockedView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        currentLockedView.setTextColor(textSecondary);
+        currentLockedView.setPadding(0, 0, 0, dp(12));
+        updateTargetLabel(currentLockedView, prefs.getString(KEY_TARGET_PKG, DEFAULT_WALLET_TARGET), false, isRu);
+        cardTargetLocked.addView(currentLockedView);
 
-        LinearLayout btnRow = new LinearLayout(this);
-        btnRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout lockedBtnRow = new LinearLayout(this);
+        lockedBtnRow.setOrientation(LinearLayout.HORIZONTAL);
 
-        Button selectBtn = new Button(this);
-        selectBtn.setText(isRu ? "Выбрать оплату" : "Select payment");
-        selectBtn.setOnClickListener(v -> showPaymentActivityPicker(currentAppView, isRu));
-        btnRow.addView(selectBtn);
+        Button selectLockedBtn = new Button(this);
+        selectLockedBtn.setText(isRu ? "Выбрать" : "Select");
+        selectLockedBtn.setOnClickListener(v -> showPaymentActivityPicker(currentLockedView, false, isRu));
+        lockedBtnRow.addView(selectLockedBtn);
 
-        Button resetBtn = new Button(this);
-        resetBtn.setText(isRu ? "Google Кошелёк" : "Google Wallet");
-        LinearLayout.LayoutParams resetParams = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT);
-        resetParams.setMarginStart(dp(8));
-        resetBtn.setLayoutParams(resetParams);
-        resetBtn.setOnClickListener(v -> {
-            prefs.edit().putString(KEY_TARGET_PKG, DEFAULT_WALLET_TARGET).apply();
-            updateTargetLabel(currentAppView, DEFAULT_WALLET_TARGET, isRu);
-            showRebootNoticeDialog(isRu);
+        Button testLockedBtn = new Button(this);
+        testLockedBtn.setText(isRu ? "▶ Тест" : "▶ Test");
+        LinearLayout.LayoutParams testLockedLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        testLockedLp.setMarginStart(dp(6));
+        testLockedBtn.setLayoutParams(testLockedLp);
+        testLockedBtn.setOnClickListener(v -> {
+            String target = PrefsContract.resolveTarget(prefs, true);
+            boolean boost = prefs.getBoolean(PrefsContract.KEY_BOOST_BRIGHTNESS, false)
+                    && !prefs.getBoolean(PrefsContract.KEY_BRIGHTNESS_ONLY_UNLOCKED, true);
+            triggerTestLaunch(target, boost, isRu);
         });
-        btnRow.addView(resetBtn);
+        lockedBtnRow.addView(testLockedBtn);
 
-        cardTarget.addView(btnRow);
+        Button resetLockedBtn = new Button(this);
+        resetLockedBtn.setText("Wallet");
+        LinearLayout.LayoutParams resetLockedLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        resetLockedLp.setMarginStart(dp(6));
+        resetLockedBtn.setLayoutParams(resetLockedLp);
+        resetLockedBtn.setOnClickListener(v -> {
+            prefs.edit().putString(KEY_TARGET_PKG, DEFAULT_WALLET_TARGET).apply();
+            updateTargetLabel(currentLockedView, DEFAULT_WALLET_TARGET, false, isRu);
+            Toast.makeText(this, isRu ? "Сброшено на Google Кошелёк" : "Reset to Google Wallet", Toast.LENGTH_SHORT).show();
+        });
+        lockedBtnRow.addView(resetLockedBtn);
+
+        cardTargetLocked.addView(lockedBtnRow);
+
+        // Карточка 4: Цель для РАЗБЛОКИРОВАННОГО экрана (например, QR-сканер)
+        LinearLayout cardTargetUnlocked = createCard(cardBgColor, cardStrokeColor);
+        root.addView(cardTargetUnlocked);
+
+        TextView unlockedTitle = new TextView(this);
+        unlockedTitle.setText(isRu ? "Цель: Разблокированный экран (QR / Банк)" : "Target: Unlocked screen (QR / Bank)");
+        unlockedTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        unlockedTitle.setTypeface(null, Typeface.BOLD);
+        unlockedTitle.setTextColor(textPrimary);
+        unlockedTitle.setPadding(0, dp(2), 0, dp(6));
+        cardTargetUnlocked.addView(unlockedTitle);
+
+        TextView currentUnlockedView = new TextView(this);
+        currentUnlockedView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        currentUnlockedView.setTextColor(textSecondary);
+        currentUnlockedView.setPadding(0, 0, 0, dp(12));
+        updateTargetLabel(currentUnlockedView,
+                prefs.getString(PrefsContract.KEY_TARGET_UNLOCKED, PrefsContract.VALUE_SAME_AS_LOCKED),
+                true, isRu);
+        cardTargetUnlocked.addView(currentUnlockedView);
+
+        LinearLayout unlockedBtnRow = new LinearLayout(this);
+        unlockedBtnRow.setOrientation(LinearLayout.HORIZONTAL);
+
+        Button selectUnlockedBtn = new Button(this);
+        selectUnlockedBtn.setText(isRu ? "Выбрать" : "Select");
+        selectUnlockedBtn.setOnClickListener(v -> showPaymentActivityPicker(currentUnlockedView, true, isRu));
+        unlockedBtnRow.addView(selectUnlockedBtn);
+
+        Button testUnlockedBtn = new Button(this);
+        testUnlockedBtn.setText(isRu ? "▶ Тест" : "▶ Test");
+        LinearLayout.LayoutParams testUnlockedLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        testUnlockedLp.setMarginStart(dp(6));
+        testUnlockedBtn.setLayoutParams(testUnlockedLp);
+        testUnlockedBtn.setOnClickListener(v -> {
+            String target = PrefsContract.resolveTarget(prefs, false);
+            boolean boost = prefs.getBoolean(PrefsContract.KEY_BOOST_BRIGHTNESS, false);
+            triggerTestLaunch(target, boost, isRu);
+        });
+        unlockedBtnRow.addView(testUnlockedBtn);
+
+        Button sameAsLockedBtn = new Button(this);
+        sameAsLockedBtn.setText(isRu ? "Как на блок." : "Same");
+        LinearLayout.LayoutParams sameLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        sameLp.setMarginStart(dp(6));
+        sameAsLockedBtn.setLayoutParams(sameLp);
+        sameAsLockedBtn.setOnClickListener(v -> {
+            prefs.edit().putString(PrefsContract.KEY_TARGET_UNLOCKED, PrefsContract.VALUE_SAME_AS_LOCKED).apply();
+            updateTargetLabel(currentUnlockedView, PrefsContract.VALUE_SAME_AS_LOCKED, true, isRu);
+            Toast.makeText(this, isRu ? "Используется цель заблокированного экрана" : "Using locked screen target", Toast.LENGTH_SHORT).show();
+        });
+        unlockedBtnRow.addView(sameAsLockedBtn);
+
+        cardTargetUnlocked.addView(unlockedBtnRow);
+
         setContentView(scrollView);
+    }
+
+    private void pingSystemHooks(final TextView titleView, final TextView detailsView, final boolean isRu) {
+        final boolean[] responded = {false};
+        Intent ping = new Intent(PrefsContract.ACTION_PING_HOOK);
+        ping.setPackage("android");
+
+        sendOrderedBroadcast(ping, null, new BroadcastReceiver() {
+            @Override
+            public void onReceive(Context context, Intent intent) {
+                responded[0] = true;
+                Bundle extras = getResultExtras(false);
+                boolean active = extras != null && extras.getBoolean(PrefsContract.EXTRA_HOOK_ACTIVE, false);
+                ArrayList<String> hooks = extras != null
+                        ? extras.getStringArrayList(PrefsContract.EXTRA_ACTIVE_HOOKS) : null;
+
+                if (active) {
+                    titleView.setText(isRu ? "● Хуки system_server активны" : "● system_server hooks active");
+                    titleView.setTextColor(Color.parseColor("#10B981"));
+                    String hookList = (hooks != null && !hooks.isEmpty())
+                            ? String.join(", ", hooks)
+                            : "MainHook";
+                    detailsView.setText((isRu ? "Зацепились: " : "Hooked: ") + hookList);
+                } else {
+                    titleView.setText(isRu ? "● Нет ответа от хука (нужна перезагрузка)" : "● No hook response (reboot needed)");
+                    titleView.setTextColor(Color.parseColor("#F59E0B"));
+                    detailsView.setText(isRu
+                            ? "Перезагрузите устройство после обновления модуля в LSPosed."
+                            : "Reboot your device after updating the module in LSPosed.");
+                }
+            }
+        }, new Handler(Looper.getMainLooper()), Activity.RESULT_OK, null, null);
+
+        new Handler(Looper.getMainLooper()).postDelayed(() -> {
+            if (!responded[0]) {
+                titleView.setText(isRu ? "● Ожидание перезагрузки" : "● Reboot required");
+                titleView.setTextColor(Color.parseColor("#F59E0B"));
+                detailsView.setText(isRu
+                        ? "Модуль включён, но хуки v1.2 ещё не загружены в system_server."
+                        : "Module enabled, but v1.2 hooks are not yet loaded into system_server.");
+            }
+        }, 1200L);
+    }
+
+    private void triggerTestLaunch(String target, boolean boostBrightness, boolean isRu) {
+        if (target == null || target.isEmpty()) {
+            target = DEFAULT_WALLET_TARGET;
+        }
+
+        // Отправляем команду в system_server (поддерживает и App Shortcuts, и авто-яркость)
+        Intent testIntent = new Intent(PrefsContract.ACTION_TEST_LAUNCH);
+        testIntent.setPackage("android");
+        testIntent.putExtra(PrefsContract.EXTRA_TEST_TARGET, target);
+        testIntent.putExtra(PrefsContract.EXTRA_TEST_BOOST, boostBrightness);
+        sendBroadcast(testIntent);
+
+        // Если это обычная Activity, пробуем также локальный запуск на случай, если телефон ещё не перезагружен
+        if (!target.startsWith("shortcut:")) {
+            try {
+                String pkg = target;
+                String act = null;
+                int slash = target.indexOf('/');
+                if (slash > 0) {
+                    pkg = target.substring(0, slash).trim();
+                    act = target.substring(slash + 1).trim();
+                    if (act.startsWith(".")) act = pkg + act;
+                }
+                Intent local = new Intent();
+                if (act != null && !act.isEmpty()) {
+                    local.setClassName(pkg, act);
+                } else {
+                    local = getPackageManager().getLaunchIntentForPackage(pkg);
+                }
+                if (local != null) {
+                    local.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    startActivity(local);
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+
+        Toast.makeText(this, isRu ? "Тестовый запуск отправлен..." : "Test launch triggered...", Toast.LENGTH_SHORT).show();
     }
 
     private LinearLayout createCard(int bgColor, int strokeColor) {
@@ -448,6 +671,22 @@ public class SettingsActivity extends Activity {
                 .show();
     }
 
+    private void showBrightnessDurationDialog(TextView valueView, boolean isRu) {
+        String[] labels = isRu
+                ? new String[]{"15 сек", "20 сек (по умолчанию)", "30 сек", "45 сек"}
+                : new String[]{"15 sec", "20 sec (default)", "30 sec", "45 sec"};
+        int[] values = {15, 20, 30, 45};
+
+        new AlertDialog.Builder(this)
+                .setTitle(isRu ? "Длительность авто-яркости" : "Brightness boost duration")
+                .setItems(labels, (d, which) -> {
+                    prefs.edit().putInt(PrefsContract.KEY_BRIGHTNESS_DURATION_SEC, values[which]).apply();
+                    valueView.setText(values[which] + (isRu ? " сек" : " sec"));
+                    Toast.makeText(this, isRu ? "Настройки применены" : "Settings applied", Toast.LENGTH_SHORT).show();
+                })
+                .show();
+    }
+
     private void showDebounceDialog(TextView valueView, boolean isRu) {
         String[] labels = isRu
                 ? new String[]{"400 мс", "600 мс", "800 мс (по умолчанию)", "1000 мс"}
@@ -485,7 +724,13 @@ public class SettingsActivity extends Activity {
         Toast.makeText(this, isRu ? "Настройки применены" : "Settings applied", Toast.LENGTH_SHORT).show();
     }
 
-    private void updateTargetLabel(TextView view, String target, boolean isRu) {
+    private void updateTargetLabel(TextView view, String target, boolean isUnlockedSlot, boolean isRu) {
+        if (isUnlockedSlot && (target == null || target.isEmpty() || PrefsContract.VALUE_SAME_AS_LOCKED.equals(target))) {
+            view.setText(isRu
+                    ? "Как на заблокированном экране (по умолчанию)"
+                    : "Same as locked screen (default)");
+            return;
+        }
         if (target == null || target.isEmpty()) {
             target = DEFAULT_WALLET_TARGET;
         }
@@ -607,10 +852,8 @@ public class SettingsActivity extends Activity {
                     }
                 }
 
-                // Сканируем системные App Shortcuts (ярлыки долгого нажатия) для банков
                 collectAppShortcuts(pkg, appName, icon, result, seenTargets);
 
-                // Сканируем внутренние экспортируемые Activity оплаты
                 PackageInfo pi = pm.getPackageInfo(pkg, PackageManager.GET_ACTIVITIES);
                 if (pi.activities != null) {
                     for (ActivityInfo actInfo : pi.activities) {
@@ -682,7 +925,7 @@ public class SettingsActivity extends Activity {
         }
     }
 
-    private void showPaymentActivityPicker(TextView currentAppView, boolean isRu) {
+    private void showPaymentActivityPicker(TextView currentAppView, boolean isUnlockedSlot, boolean isRu) {
         List<PayActivityEntry> itemsList = loadPaymentActivities(isRu);
         LinearLayout container = new LinearLayout(this);
         container.setOrientation(LinearLayout.VERTICAL);
@@ -761,26 +1004,34 @@ public class SettingsActivity extends Activity {
         AlertDialog dialog = new AlertDialog.Builder(this)
                 .setTitle(isRu ? "Выберите оплату / ярлык" : "Choose payment / shortcut")
                 .setView(container)
-                .setNeutralButton(isRu ? "Ввести вручную" : "Enter manually", (d, w) -> showManualTargetDialog(currentAppView, isRu))
+                .setNeutralButton(isRu ? "Ввести вручную" : "Enter manually",
+                        (d, w) -> showManualTargetDialog(currentAppView, isUnlockedSlot, isRu))
                 .setNegativeButton(android.R.string.cancel, null)
                 .create();
 
+        String prefKey = isUnlockedSlot ? PrefsContract.KEY_TARGET_UNLOCKED : KEY_TARGET_PKG;
         listView.setOnItemClickListener((parent, view, position, id) -> {
             PayActivityEntry selected = itemsList.get(position);
-            prefs.edit().putString(KEY_TARGET_PKG, selected.target).apply();
-            updateTargetLabel(currentAppView, selected.target, isRu);
+            prefs.edit().putString(prefKey, selected.target).apply();
+            updateTargetLabel(currentAppView, selected.target, isUnlockedSlot, isRu);
             dialog.dismiss();
-            showRebootNoticeDialog(isRu);
+            Toast.makeText(this, isRu ? "Цель сохранена" : "Target saved", Toast.LENGTH_SHORT).show();
         });
 
         dialog.show();
     }
 
-    private void showManualTargetDialog(TextView currentAppView, boolean isRu) {
+    private void showManualTargetDialog(TextView currentAppView, boolean isUnlockedSlot, boolean isRu) {
+        String prefKey = isUnlockedSlot ? PrefsContract.KEY_TARGET_UNLOCKED : KEY_TARGET_PKG;
+        String currentVal = prefs.getString(prefKey, DEFAULT_WALLET_TARGET);
+        if (PrefsContract.VALUE_SAME_AS_LOCKED.equals(currentVal)) {
+            currentVal = prefs.getString(KEY_TARGET_PKG, DEFAULT_WALLET_TARGET);
+        }
+
         final EditText input = new EditText(this);
         input.setHint("com.package/.PayActivity");
         input.setSingleLine(true);
-        input.setText(prefs.getString(KEY_TARGET_PKG, DEFAULT_WALLET_TARGET));
+        input.setText(currentVal);
 
         LinearLayout wrap = new LinearLayout(this);
         wrap.setPadding(dp(20), dp(12), dp(20), dp(4));
@@ -793,9 +1044,9 @@ public class SettingsActivity extends Activity {
                 .setPositiveButton(android.R.string.ok, (d, w) -> {
                     String val = input.getText().toString().trim();
                     if (!val.isEmpty()) {
-                        prefs.edit().putString(KEY_TARGET_PKG, val).apply();
-                        updateTargetLabel(currentAppView, val, isRu);
-                        showRebootNoticeDialog(isRu);
+                        prefs.edit().putString(prefKey, val).apply();
+                        updateTargetLabel(currentAppView, val, isUnlockedSlot, isRu);
+                        Toast.makeText(this, isRu ? "Цель сохранена" : "Target saved", Toast.LENGTH_SHORT).show();
                     }
                 })
                 .setNegativeButton(android.R.string.cancel, null)
