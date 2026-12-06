@@ -16,6 +16,7 @@ import android.hardware.SensorManager;
 import android.media.AudioManager;
 import android.nfc.NfcAdapter;
 import android.os.Build;
+import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.PowerManager;
@@ -27,8 +28,11 @@ import android.os.VibratorManager;
 
 import java.lang.reflect.Array;
 import java.lang.reflect.Method;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 
 import de.robv.android.xposed.IXposedHookLoadPackage;
 import de.robv.android.xposed.XC_MethodHook;
@@ -40,20 +44,24 @@ import de.robv.android.xposed.callbacks.XC_LoadPackage;
 public class MainHook implements IXposedHookLoadPackage {
 
     private static final String TAG = "QuickPay";
-    private static final String MODULE_PKG = "io.github.mrsamagm.quickwallet";
-    private static final String WALLET_PKG = "com.google.android.apps.walletnfcrel";
+    private static final String WALLET_PKG = PrefsContract.DEFAULT_WALLET_PKG;
     private static final String WALLET_ACTIVITY = "com.google.android.apps.wallet.pmode.PresentationModeActivity";
     private static final String WALLET_ACTION = "com.google.android.apps.wallet.main.QUICKDRAW";
     private static final String KEY_DOUBLE_POWER = "double_click_power_key";
     private static final String FUNC_WALLET = "google_pay";
+    private static final String FUNC_CAMERA = "launch_camera";
 
     private static final XSharedPreferences prefs =
-            new XSharedPreferences(MODULE_PKG, SettingsActivity.PREFS_NAME);
+            new XSharedPreferences(PrefsContract.MODULE_PKG, PrefsContract.PREFS_NAME);
+
+    private static final Set<String> hookedComponents = new LinkedHashSet<>();
 
     private static long lastLaunchTime = 0;
+    private static long lastPowerDoublePressTime = 0;
     private static BroadcastReceiver pendingUnlockReceiver = null;
     private static Runnable nfcDisableRunnable = null;
     private static boolean nfcTurnedOnByModule = false;
+    private static boolean controlReceiverRegistered = false;
 
     @Override
     public void handleLoadPackage(XC_LoadPackage.LoadPackageParam lpparam) {
@@ -62,19 +70,101 @@ public class MainHook implements IXposedHookLoadPackage {
         hookKeyRule(cl);
         hookWalletAction(cl);
         hookAospPowerPress(cl);
+        hookCameraSuppression(cl);
+        hookSystemReady(cl);
     }
 
     private static boolean isModuleEnabled() {
         prefs.reload();
-        return prefs.getBoolean(SettingsActivity.KEY_ENABLED, true);
+        return prefs.getBoolean(PrefsContract.KEY_ENABLED, true);
+    }
+
+    private static boolean isCameraSuppressionEnabled() {
+        prefs.reload();
+        return prefs.getBoolean(PrefsContract.KEY_ENABLED, true)
+                && prefs.getBoolean(PrefsContract.KEY_SUPPRESS_CAMERA, true);
+    }
+
+    private void hookSystemReady(ClassLoader cl) {
+        try {
+            Class<?> amsClass = XposedHelpers.findClassIfExists(
+                    "com.android.server.am.ActivityManagerService", cl);
+            if (amsClass == null) return;
+            for (Method m : amsClass.getDeclaredMethods()) {
+                if ("systemReady".equals(m.getName())) {
+                    XposedBridge.hookMethod(m, new XC_MethodHook() {
+                        @Override
+                        protected void afterHookedMethod(MethodHookParam param) {
+                            try {
+                                Context ctx = (Context) XposedHelpers.getObjectField(param.thisObject, "mContext");
+                                ensureControlReceiver(ctx);
+                            } catch (Throwable ignored) {
+                            }
+                        }
+                    });
+                }
+            }
+        } catch (Throwable t) {
+            XposedBridge.log(TAG + ": hookSystemReady error " + t);
+        }
+    }
+
+    private static synchronized void ensureControlReceiver(Context context) {
+        if (controlReceiverRegistered || context == null) return;
+        try {
+            Context appCtx = context.getApplicationContext() != null
+                    ? context.getApplicationContext() : context;
+
+            BroadcastReceiver controlReceiver = new BroadcastReceiver() {
+                @Override
+                public void onReceive(Context ctx, Intent intent) {
+                    if (intent == null) return;
+                    String action = intent.getAction();
+                    if (PrefsContract.ACTION_PING_HOOK.equals(action)) {
+                        Bundle extras = getResultExtras(true);
+                        extras.putBoolean(PrefsContract.EXTRA_HOOK_ACTIVE, true);
+                        extras.putStringArrayList(PrefsContract.EXTRA_ACTIVE_HOOKS,
+                                new ArrayList<>(hookedComponents));
+                        setResultExtras(extras);
+                    } else if (PrefsContract.ACTION_TEST_LAUNCH.equals(action)) {
+                        String testTarget = intent.getStringExtra(PrefsContract.EXTRA_TEST_TARGET);
+                        boolean testBoost = intent.getBooleanExtra(PrefsContract.EXTRA_TEST_BOOST, false);
+                        if (testBoost) {
+                            prefs.reload();
+                            int dur = prefs.getInt(PrefsContract.KEY_BRIGHTNESS_DURATION_SEC, 20);
+                            BrightnessController.boostTemporarily(ctx, dur);
+                        }
+                        if (testTarget != null && !testTarget.isEmpty()) {
+                            openSpecificTarget(ctx, testTarget);
+                        }
+                    }
+                }
+            };
+
+            IntentFilter filter = new IntentFilter();
+            filter.addAction(PrefsContract.ACTION_PING_HOOK);
+            filter.addAction(PrefsContract.ACTION_TEST_LAUNCH);
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                appCtx.registerReceiver(controlReceiver, filter, Context.RECEIVER_EXPORTED);
+            } else {
+                appCtx.registerReceiver(controlReceiver, filter);
+            }
+            controlReceiverRegistered = true;
+            hookedComponents.add("ControlIPC");
+        } catch (Throwable t) {
+            XposedBridge.log(TAG + ": ensureControlReceiver error " + t);
+        }
     }
 
     private void hookKeyRule(ClassLoader cl) {
         XC_MethodHook hook = new XC_MethodHook() {
             @Override
             protected void afterHookedMethod(MethodHookParam param) {
-                if (param.args != null && param.args.length > 0 && KEY_DOUBLE_POWER.equals(Array.get(param.args, 0))) {
+                if (param.args != null && param.args.length > 0
+                        && KEY_DOUBLE_POWER.equals(Array.get(param.args, 0))) {
                     if (isModuleEnabled()) {
+                        lastPowerDoublePressTime = SystemClock.uptimeMillis();
                         param.setResult(FUNC_WALLET);
                     }
                 }
@@ -92,6 +182,7 @@ public class MainHook implements IXposedHookLoadPackage {
                 Class<?>[] types = m.getParameterTypes();
                 if ("getFunction".equals(m.getName()) && types.length == 1 && Array.get(types, 0) == String.class) {
                     XposedBridge.hookMethod(m, hook);
+                    hookedComponents.add(clazz.getSimpleName());
                 }
             }
         }
@@ -105,16 +196,61 @@ public class MainHook implements IXposedHookLoadPackage {
                 XposedBridge.hookMethod(m, new XC_MethodHook() {
                     @Override
                     protected void beforeHookedMethod(MethodHookParam param) {
+                        boolean hasWalletFunc = false;
+                        boolean hasCameraFunc = false;
+                        boolean isFromPowerDoubleClick = false;
+
                         for (Object arg : param.args) {
-                            if (FUNC_WALLET.equals(arg)) {
-                                if (!isModuleEnabled()) return;
-                                if (launchWallet(param.thisObject)) param.setResult(Boolean.TRUE);
-                                return;
+                            if (FUNC_WALLET.equals(arg)) hasWalletFunc = true;
+                            if (FUNC_CAMERA.equals(arg)) hasCameraFunc = true;
+                            if (KEY_DOUBLE_POWER.equals(arg)) isFromPowerDoubleClick = true;
+                        }
+
+                        if (hasWalletFunc) {
+                            if (!isModuleEnabled()) return;
+                            if (launchWallet(param.thisObject)) {
+                                param.setResult(Boolean.TRUE);
+                            }
+                            return;
+                        }
+
+                        if (hasCameraFunc && isCameraSuppressionEnabled()) {
+                            long sincePowerPress = SystemClock.uptimeMillis() - lastPowerDoublePressTime;
+                            if (isFromPowerDoubleClick || sincePowerPress < 1200L) {
+                                param.setResult(Boolean.TRUE);
                             }
                         }
                     }
                 });
+                hookedComponents.add("ShortCutActionsUtils");
             }
+        }
+    }
+
+    private void hookCameraSuppression(ClassLoader cl) {
+        try {
+            Class<?> glsClass = XposedHelpers.findClassIfExists(
+                    "com.android.server.GestureLauncherService", cl);
+            if (glsClass == null) return;
+            for (Method m : glsClass.getDeclaredMethods()) {
+                if ("handleCameraGesture".equals(m.getName())) {
+                    XposedBridge.hookMethod(m, new XC_MethodHook() {
+                        @Override
+                        protected void beforeHookedMethod(MethodHookParam param) {
+                            if (isCameraSuppressionEnabled()) {
+                                if (param.args != null && param.args.length >= 2
+                                        && param.args[1] instanceof Integer
+                                        && (Integer) param.args[1] == 1) {
+                                    param.setResult(Boolean.FALSE);
+                                }
+                            }
+                        }
+                    });
+                    hookedComponents.add("GestureLauncherService");
+                }
+            }
+        } catch (Throwable t) {
+            XposedBridge.log(TAG + ": hookCameraSuppression error " + t);
         }
     }
 
@@ -126,6 +262,7 @@ public class MainHook implements IXposedHookLoadPackage {
                     for (Object arg : param.args) {
                         if (arg instanceof Integer && (Integer) arg == 2) {
                             if (!isModuleEnabled()) return;
+                            lastPowerDoublePressTime = SystemClock.uptimeMillis();
                             if (launchWallet(param.thisObject)) param.setResult(null);
                             return;
                         }
@@ -143,7 +280,10 @@ public class MainHook implements IXposedHookLoadPackage {
             Class<?> clazz = XposedHelpers.findClassIfExists(name, cl);
             if (clazz == null) continue;
             for (Method m : clazz.getDeclaredMethods()) {
-                if ("powerPress".equals(m.getName())) XposedBridge.hookMethod(m, hook);
+                if ("powerPress".equals(m.getName())) {
+                    XposedBridge.hookMethod(m, hook);
+                    hookedComponents.add(clazz.getSimpleName());
+                }
             }
         }
     }
@@ -151,28 +291,29 @@ public class MainHook implements IXposedHookLoadPackage {
     private static boolean launchWallet(Object owner) {
         try {
             prefs.reload();
-            if (!prefs.getBoolean(SettingsActivity.KEY_ENABLED, true)) {
+            if (!prefs.getBoolean(PrefsContract.KEY_ENABLED, true)) {
                 return false;
             }
 
             final Context context = (Context) XposedHelpers.getObjectField(owner, "mContext");
+            ensureControlReceiver(context);
 
-            if (prefs.getBoolean(SettingsActivity.KEY_IGNORE_CALL, true) && isInCall(context)) {
+            if (prefs.getBoolean(PrefsContract.KEY_IGNORE_CALL, true) && isInCall(context)) {
                 return false;
             }
 
-            if (prefs.getBoolean(SettingsActivity.KEY_IGNORE_CAMERA, true) && isCameraForeground(context)) {
+            if (prefs.getBoolean(PrefsContract.KEY_IGNORE_CAMERA, true) && isCameraForeground(context)) {
                 return false;
             }
 
             KeyguardManager km = (KeyguardManager) context.getSystemService(Context.KEYGUARD_SERVICE);
             boolean isLocked = (km != null && km.isKeyguardLocked());
-            boolean allowLocked = prefs.getBoolean(SettingsActivity.KEY_ALLOW_LOCKED, true);
+            boolean allowLocked = prefs.getBoolean(PrefsContract.KEY_ALLOW_LOCKED, true);
             if (isLocked && !allowLocked) {
                 return false;
             }
 
-            int debounceMs = prefs.getInt(SettingsActivity.KEY_DEBOUNCE_MS, 800);
+            int debounceMs = prefs.getInt(PrefsContract.KEY_COOLDOWN_MS, 800);
             long now = System.currentTimeMillis();
             if (now - lastLaunchTime < debounceMs) return true;
             lastLaunchTime = now;
@@ -180,7 +321,7 @@ public class MainHook implements IXposedHookLoadPackage {
             PowerManager pm = (PowerManager) context.getSystemService(Context.POWER_SERVICE);
             boolean isScreenOff = (pm != null && !pm.isInteractive());
 
-            if (isScreenOff && prefs.getBoolean(SettingsActivity.KEY_POCKET_MODE, true)) {
+            if (isScreenOff && prefs.getBoolean(PrefsContract.KEY_POCKET_MODE, true)) {
                 checkPocketAndProceed(context, pm, isLocked);
                 return true;
             }
@@ -241,7 +382,8 @@ public class MainHook implements IXposedHookLoadPackage {
         triggerHaptic(context);
 
         if (!isLocked) {
-            openTargetApp(context);
+            maybeBoostBrightness(context, false);
+            openTargetForState(context, false);
             return;
         }
 
@@ -264,10 +406,24 @@ public class MainHook implements IXposedHookLoadPackage {
         }, 150);
     }
 
+    private static void maybeBoostBrightness(Context context, boolean wasTriggeredFromLockedScreen) {
+        try {
+            prefs.reload();
+            if (!prefs.getBoolean(PrefsContract.KEY_BOOST_BRIGHTNESS, false)) return;
+            boolean onlyUnlocked = prefs.getBoolean(PrefsContract.KEY_BRIGHTNESS_ONLY_UNLOCKED, true);
+            if (onlyUnlocked && wasTriggeredFromLockedScreen) return;
+
+            int durationSec = prefs.getInt(PrefsContract.KEY_BRIGHTNESS_DURATION_SEC, 20);
+            BrightnessController.boostTemporarily(context, durationSec);
+        } catch (Throwable t) {
+            XposedBridge.log(TAG + ": maybeBoostBrightness error " + t);
+        }
+    }
+
     private static void handleAutoNfc(final Context context) {
         try {
             prefs.reload();
-            if (!prefs.getBoolean(SettingsActivity.KEY_AUTO_NFC, false)) return;
+            if (!prefs.getBoolean(PrefsContract.KEY_AUTO_NFC, false)) return;
 
             final NfcAdapter nfc = NfcAdapter.getDefaultAdapter(context);
             if (nfc == null) return;
@@ -277,7 +433,7 @@ public class MainHook implements IXposedHookLoadPackage {
                 nfcTurnedOnByModule = true;
             }
 
-            int timeoutSec = prefs.getInt(SettingsActivity.KEY_NFC_TIMEOUT, 120);
+            int timeoutSec = prefs.getInt(PrefsContract.KEY_NFC_TIMEOUT, 120);
             if (timeoutSec > 0 && nfcTurnedOnByModule) {
                 final Handler handler = new Handler(Looper.getMainLooper());
                 if (nfcDisableRunnable != null) {
@@ -329,7 +485,7 @@ public class MainHook implements IXposedHookLoadPackage {
     private static void triggerHaptic(Context context) {
         try {
             prefs.reload();
-            if (!prefs.getBoolean(SettingsActivity.KEY_VIBRATE, true)) return;
+            if (!prefs.getBoolean(PrefsContract.KEY_VIBRATE, true)) return;
             Vibrator vibrator = null;
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 VibratorManager vm = (VibratorManager) context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE);
@@ -360,7 +516,8 @@ public class MainHook implements IXposedHookLoadPackage {
                     try { ctx.unregisterReceiver(this); } catch (Throwable ignored) {}
                     pendingUnlockReceiver = null;
                     triggerHaptic(ctx);
-                    openTargetApp(ctx);
+                    maybeBoostBrightness(ctx, true);
+                    openTargetForState(ctx, true);
                 }
             }
         };
@@ -411,12 +568,16 @@ public class MainHook implements IXposedHookLoadPackage {
         return null;
     }
 
-    private static void openTargetApp(Context context) {
+    private static void openTargetForState(Context context, boolean wasLocked) {
+        prefs.reload();
+        String savedTarget = PrefsContract.resolveTarget(prefs, wasLocked);
+        openSpecificTarget(context, savedTarget);
+    }
+
+    private static void openSpecificTarget(Context context, String savedTarget) {
         try {
-            prefs.reload();
-            String savedTarget = prefs.getString(SettingsActivity.KEY_TARGET_PKG, WALLET_PKG + "/" + WALLET_ACTIVITY);
             if (savedTarget == null || savedTarget.isEmpty()) {
-                savedTarget = WALLET_PKG + "/" + WALLET_ACTIVITY;
+                savedTarget = PrefsContract.DEFAULT_WALLET_TARGET;
             }
 
             PackageManager pm = context.getPackageManager();
@@ -466,7 +627,7 @@ public class MainHook implements IXposedHookLoadPackage {
             UserHandle user = UserHandle.getUserHandleForUid(-2);
             XposedHelpers.callMethod(context, "startActivityAsUser", intent, user);
         } catch (Throwable t) {
-            XposedBridge.log(TAG + ": openTargetApp failed " + t);
+            XposedBridge.log(TAG + ": openSpecificTarget failed " + t);
         }
     }
 }
